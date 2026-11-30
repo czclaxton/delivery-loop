@@ -1,0 +1,21 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set Git identity for test commits
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+      - name: Run lesson record tests
+        run: node --test plugin/scripts/file-lesson-records.test.js

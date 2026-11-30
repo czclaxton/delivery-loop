@@ -1,0 +1,19 @@
+{
+  "name": "dloop",
+  "version": "0.1.0",
+  "description": "Your session plans and judges the work. It delegates building to subagents on three Claude model tiers according to how routine the task is and what a mistake would cost. Every deliverable receives a closing review before release.",
+  "author": {
+    "name": "Connor Claxton",
+    "url": "https://github.com/czclaxton"
+  },
+  "homepage": "https://github.com/czclaxton/delivery-loop",
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "architect",
+    "fable",
+    "model-routing",
+    "opus",
+    "orchestration"
+  ]
+}
