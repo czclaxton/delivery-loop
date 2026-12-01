@@ -1,0 +1,17 @@
+{
+  "name": "dloop",
+  "metadata": {
+    "description": "A Claude Code plugin that routes building work across three Claude model tiers and reviews every deliverable before release."
+  },
+  "owner": {
+    "name": "Connor Claxton",
+    "url": "https://github.com/czclaxton"
+  },
+  "plugins": [
+    {
+      "name": "dloop",
+      "source": "./plugin",
+      "description": "Plan and judge changes in your own session while subagents build them. The session chooses among three Claude model tiers by how routine the task is and how risky a mistake would be. Each deliverable must pass review before release."
+    }
+  ]
+}

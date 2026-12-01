@@ -10,7 +10,7 @@ the project's decisions and history in plain files that any engine can pick up.
 
 | Path | What it is |
 |---|---|
-| `plugin/` | (coming) The current working plugin for Claude Code, rewritten here from scratch. It is a starting point, not the design: it may be changed or replaced entirely. |
+| [`plugin/`](plugin/README.md) | The current working plugin for Claude Code: its core instructions were written fresh for this repository, and its commands, hooks and scripts carry over the author's own earlier work. It is a starting point, not the design: it may be changed or replaced entirely. |
 
 ## License
 
