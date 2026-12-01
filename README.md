@@ -1,10 +1,18 @@
 # delivery-loop (working name)
 
 A system for running software projects with AI coding agents: one orchestrating session that plans with you,
-hands well-specified work to the engines you have (Claude, Codex and others), checks what comes back, and keeps
-the project's decisions and history in plain files that any engine can pick up.
+routes each task by risk to the engine best suited to it (Claude, Codex, Grok), checks what comes back before
+you review it, and keeps the project's decisions and history where any engine can pick them up.
 
-**Status:** early and private. The name is a placeholder and will change before this repository is public.
+**Status:** early, in progress. "delivery-loop" is a working name and will change.
+
+## Where it stands
+
+| | |
+|---|---|
+| **Goal** | The system described above, across several engines. |
+| **In this repository today** | A working Claude Code plugin (`plugin/`) that plans with you, routes build work across three Claude model tiers by risk, and has a reviewer check every deliverable before the session reports it done. |
+| **Not here yet** | Routing to Codex and Grok, and the shared project store. Both are being designed and are the next pieces to build. |
 
 ## Layout
 
