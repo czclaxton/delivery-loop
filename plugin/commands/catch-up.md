@@ -1,5 +1,5 @@
 ---
-description: Deliberately reload context for this project - read the resume note, check git state, and summarize where things stand
+description: Deliberately reload context for this project - read the resume note, check git state, and give a short report of what is next, what is due soon and what needs attention now
 ---
 
 Give the user a proper "catch me up" for this project, beyond whatever context the session-start
@@ -46,9 +46,47 @@ hook already injected automatically. Do the following:
 3. If the resume note references other directories as related working state (e.g. a companion
    repo), check them too — same split as step 2: `git status` for their local state, `git ls-remote`
    before asserting anything about what their remotes contain.
-4. Summarize concisely: what's done, what's still open, and the single next concrete action.
-   Reconcile the resume note against what git actually shows — don't just restate the file. Where a
-   claim rests on server state, say so; where you checked only locally, don't dress it up as more.
+4. Report. Reconcile the resume note against what git actually shows; don't just restate the file.
+   Where a claim rests on server state, say so; where you checked only locally, don't dress it up as
+   more. The user should get what they need at a glance and ask for the rest, so the report is
+   short, in sections and bullets, never a block of prose.
+
+   **The report is these sections, in this order, and nothing else.** Leave out a section with
+   nothing in it.
+   - **What's next:** the single next action, one or two bullets, in plain words that make sense to
+     someone who doesn't remember the project. A project term goes in parentheses after the plain
+     description ("one list of the board's open questions (the "gap register")"). Don't tell the
+     user how to start it ("say go"); they know.
+   - **Due soon:** only what needs the user in the next 3 days, grouped by date: the date as a bold
+     bullet, each item a sub-bullet. Then one summary line, **Later:**, for anything further out
+     worth knowing (renewals, decisions, a trial ending), in plain words with dates. Dated reminders
+     or alerts from session-start hooks go here, each once: under its date if within 3 days,
+     otherwise in the Later line. Items a resume note says to "raise at the next session" are not
+     report items: raise them in conversation once the report is answered, one at a time.
+   - **Now:** a line under Due soon, only when one exists: work that exists only on this disk (never
+     committed or never pushed), git disagreeing with the note, an unexpected remote change, a
+     blocker on the next action, a check that could not run. One line each. These are never left
+     out or folded into a count.
+
+   **Never in the report unless the user asks:** internal IDs (use plain words instead), a done
+   list, the steps of the next action, what was checked, undated open decisions, your own
+   bookkeeping that needs nothing from the user. When they ask in their own words ("what's waiting
+   on me?", "what did you check?"), answer that part only. No closing question unless something
+   truly needs their answer before work can start.
+
+   Example:
+
+   > **What's next**
+   > - Pull the open questions from the design board into one list (the "gap register"). Then
+   >   check which ones the research already on file answers, before searching for anything new.
+   >
+   > **Due soon**
+   > - **Dec 1**
+   >   - Check the billing page for the real charge date, then decide renew or pause.
+   > - **Later:** plan decision (by Dec 11), and the trial ends Dec 6 (keep, tune or revert).
+   >
+   > **Now**
+   > - 60 files in the archive exist only on this disk (never committed, no remote).
 
 If no resume note exists, say so plainly and ask the user what they'd like to work on, rather than
 guessing.
