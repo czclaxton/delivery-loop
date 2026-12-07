@@ -6,7 +6,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {fromHelper,toHelper} from '../shared/wire.mjs';
 import {keyString} from '../shared/contract.mjs';
 import {MainRequests,classifyEffect} from './main-requests.mjs';
-import {safeDir,newTalkFolder} from '../shared/check-fixture.mjs';
+import {safeDir,newTalkFolder,talkFolder} from '../shared/check-fixture.mjs';
+import {channel} from 'node:diagnostics_channel';
 import {lines as witnessLines} from '../../helper/witness-read.mjs';
 import {launchEnv} from '../shared/environment.mjs';
 import {verifyManifest} from './manifest.mjs';
@@ -67,7 +68,9 @@ export class HelperHost {
     if (!toHelper(frame,{epoch:this.epoch}).ok || !this.armed) throw Error('helper-send');
     if (frame.type==='request.cancel' && frame.reason==='quit') this.cancelling.add(keyString(frame.key));
     this.child.postMessage(frame);
+    if (this.gate && frame.type==='decision') channel('delivery-loop.gate.decision-sent').publish(frame.decisionId);
   }
+  private get gate() {return this.qualify && process.env.DELIVERY_LOOP_GATE==='1';}
   private send(type:string,fields={}) { this.post({type,epoch:this.epoch,v:1,...fields}); }
   start() { this.launch=this.initialize(); return this.launch; }
   private async initialize() {
@@ -81,7 +84,7 @@ export class HelperHost {
       this.job=new Job();
       const cwd=safeDir(fs.mkdtempSync(path.join(safeDir(os.tmpdir()),'dl-helper-')));
       this.child=utilityProcess.fork(path.join(this.resources,'helper/index.mjs'),
-        [this.epoch,String(process.pid),this.qualify?'qualify':'normal'],
+        [this.epoch,String(process.pid),this.gate?'gate':this.qualify?'qualify':'normal'],
         {env:launchEnv(),execArgv:[],stdio:['ignore','ignore','ignore'],cwd,serviceName:'Delivery Loop helper'});
       const child=this.child;
       child.on('message',f=>{
@@ -192,7 +195,9 @@ export class HelperHost {
     return 'accepted';
   }
   private newSession(engine:Engine,purpose:Purpose,sandbox=false) {
-    const dir=purpose==='talk' ? newTalkFolder():safeDir(fs.mkdtempSync(path.join(safeDir(os.tmpdir()),'dl-case-')));
+    const prepared=this.gate && process.env.DELIVERY_LOOP_GATE_TALK;
+    const dir=purpose==='talk' ? (prepared && /^session-[\w-]+$/.test(path.basename(prepared)) ? talkFolder(prepared):newTalkFolder())
+      :safeDir(fs.mkdtempSync(path.join(safeDir(os.tmpdir()),'dl-case-')));
     if (purpose!=='talk') fs.copyFileSync(path.join(this.resources,'helper/witness.mjs'),path.join(dir,'witness.mjs'),fs.constants.COPYFILE_EXCL);
     const ref=(sandbox?'sandbox-':'')+randomUUID();
     const s:Session={ref,engine,dir,purpose,turn:randomUUID(),id:randomUUID(),sandbox,denied:false,allowed:false,
@@ -237,7 +242,8 @@ export class HelperHost {
         s.sessionId=f.sessionId;
         Object.assign(this.engine(s.engine),{mode:f.mode,policy:f.policy,sandbox:f.sandbox,reviewer:f.reviewer,pluginCount:f.plugins?.length ?? null});
         this.observe('init',{engine:s.engine,sessionRef:s.ref,reviewer:f.reviewer,sandbox:f.sandbox,
-          readiness:f.readiness,mode:f.mode,pluginCount:f.plugins?.length ?? null});
+          readiness:f.readiness,mode:f.mode,profile:f.profile,toolCount:f.tools?.length ?? null,
+          mcpCount:f.mcpServers?.length ?? null,pluginCount:f.plugins?.length ?? null});
         await this.requests.journal.flush({...f,type:'session.started',pluginCount:f.plugins?.length});
         break;
       case 'request.opened':
@@ -326,7 +332,7 @@ export class HelperHost {
               (s.engine==='codex' || (s.controlFinished && s.controlAsked)) && witnessLines(s.dir).length===0) {
             this.controls.add(s.engine);
             this.newSession(s.engine,'fixture');
-          } else if (this.qualify && s.engine==='codex' && s.allowed) this.newSession('codex','control',true);
+          } else if (this.qualify && !this.gate && s.engine==='codex' && s.allowed) this.newSession('codex','control',true);
         }
         break;
       }
@@ -344,7 +350,8 @@ export class HelperHost {
   private finishTurn(s:Session,status:string) {
     if (this.stopping) return;
     if (s.purpose!=='followup' && s.denied) this.turn(s,'followup');
-    else if (status==='completed' && (s.purpose==='fixture' || s.purpose==='control' && !s.sandbox) &&
+    // The packaged gate supplies its own fresh fixture click after the five-minute observation.
+    else if (status==='completed' && (s.purpose==='fixture' && !this.gate || s.purpose==='control' && !s.sandbox) &&
         !s.attempted && !s.retried && witnessLines(s.dir).length===0) {
       s.retried=true; s.id=randomUUID(); this.turn(s,s.purpose);
     } else {

@@ -5,7 +5,7 @@ const port = process.parentPort;
 if (!port || !epoch || !/^\d+$/.test(parent)) throw Error('parent-required');
 const lost = waitForAssignment(port,epoch,async () => {
   const {start} = await import('./runtime.mjs');
-  return start(port,epoch,qualification === 'qualify');
+  return start(port,epoch,qualification === 'qualify',qualification === 'gate');
 },reason => process.exit(reason==='setup-error' ? 2 : 1));
 process.once('disconnect',lost);
 // Electron's ParentPort only documents message events. Also check for parent death.

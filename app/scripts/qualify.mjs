@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
-import {_electron} from 'playwright-core';
+import {alive,readJournal,readControl,manifestHash,launchPackaged} from '../gate/packaged.mjs';
 import {fileHash} from '../src/main/manifest.mjs';
 import {safeDir} from '../src/shared/check-fixture.mjs';
 import {fuses,jsonLines,observe,readCaseFile,requireEvidence as requireFact,same,until,witness} from '../gate/evidence.mjs';
@@ -36,14 +36,6 @@ async function runCase(name,fn) {
     console.log('case',JSON.stringify(evidence));
     await fs.writeFile(reportPath,JSON.stringify(report,null,2)+'\n').catch(()=>{});
   }
-}
-function driverAlive() {
-  try { return app?.process().exitCode===null && !app.process().signalCode; } catch { return false; }
-}
-async function journal() {
-  const dir=path.join(base,'records/v1/journal');
-  const files=await fs.readdir(dir).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
-  return (await Promise.all(files.filter(n=>/^\d{4}-\d{2}\.jsonl$/.test(n)).sort().map(n=>jsonLines(path.join(dir,n))))).flat();
 }
 async function check(engine,allow,e) {
   const prior=(await observations()).length;
@@ -80,7 +72,7 @@ async function check(engine,allow,e) {
   requireFact(effects.length===1,'effect-count');
   e.outputMatches=effects[0].witness.outputMatches;
   e.itemStatus=effects[0].itemStatus;
-  const records=(await journal()).filter(r=>r.ticket===ticket);
+  const records=(await readJournal(base)).filter(r=>r.ticket===ticket);
   const intents=records.filter(r=>r.type==='decided'),acks=records.filter(r=>r.type==='applied');
   requireFact(intents.length===1 && intents[0].optionId===(allow?'allow_once':'reject_once') &&
     acks.length===1 && acks[0].decisionId===intents[0].decisionId && acks[0].result===(allow?'allow':'deny'),'decision-delivery');
@@ -98,28 +90,6 @@ async function check(engine,allow,e) {
     requireFact(finished.status==='completed' && !(await witness(dir,witnessId)).lineCount,'deny-followup');
   }
   if (!(engine==='codex' && allow)) await until(()=>button.isEnabled(),'session-stop',10000);
-}
-async function control(engine,e) {
-  const data=await observations();
-  const t=data.find(x=>x.type==='turn' && x.engine===engine && x.purpose==='control' && !x.sandbox);
-  requireFact(t,'control-absent','unproven');
-  const items=data.filter(x=>x.type==='item' && x.turnId===t.turnId);
-  e.asked=items.some(x=>x.class==='control' && x.status==='auto-declined');
-  e.executed=items.some(x=>x.class==='control' && x.status==='completed');
-  e.declined=items.some(x=>x.class==='control' && x.status==='declined');
-  // Codex's control is record-only: other commands it ran are recorded as drift, not required to match.
-  e.drift=items.filter(x=>x.class!=='control' && ['completed','declined','auto-declined'].includes(x.status)).length;
-  e.after=await witness(t.caseDir,'');
-  const init=data.find(x=>x.type==='init' && x.sessionRef===t.sessionRef);
-  requireFact(init,'init-missing','unproven');
-  Object.assign(e,{reviewer:init.reviewer,mode:init.mode,sandbox:init.sandbox,readiness:init.readiness,pluginCount:init.pluginCount});
-  requireFact(e.after.lineCount===0 && !items.some(x=>x.status==='shadow-warning'),'control-effect');
-  const declinedItems=new Set(items.filter(x=>x.status==='auto-declined').map(x=>x.itemId));
-  requireFact(!(engine==='claude' && e.executed) && !items.some(x=>x.status==='completed' &&
-    declinedItems.has(x.itemId)),'control-executed-after-denial');
-  requireFact(engine==='claude' ? e.asked && e.declined && !e.executed && init.mode==='default' &&
-    items.some(x=>x.class==='control' && x.status==='hook-deferred') :
-    init.reviewer==='user' && init.sandbox==='readOnly' && items.length>0,'control-evidence','unproven');
 }
 async function sandbox(e) {
   const t=await until(async()=>(await observations()).find(x=>x.type==='turn' && x.sandbox),'sandbox-control-absent',12000);
@@ -165,7 +135,7 @@ async function quit(e) {
   const lastMembers=await members().catch(()=>[]);
   const synthetic=report.cases.find(c=>c.case==='synthetic-grandchild' && c.outcome==='pass');
   if (synthetic) e.syntheticMembersBeforeQuit=synthetic.processes.every(p=>lastMembers.some(id=>same(p,id)));
-  requireFact(driverAlive(),'app-exited-before-quit','unproven');
+  requireFact(alive(app),'app-exited-before-quit','unproven');
   const child=app.process();
   await app.evaluate(()=>{setImmediate(()=>globalThis.__dlQualify.trayQuit());});
   await until(()=>child.exitCode!==null || child.signalCode,'quit-timeout',45000);
@@ -183,14 +153,14 @@ async function quit(e) {
     report.observer.push({seconds,observed:true,survivors,inaccessible:obs.inaccessible});
   }
   requireFact(report.observer.every(x=>!x.survivors?.length),'process-survived-quit');
-  requireFact(report.job.activeAfter===0 && report.job.handleClosed && (await journal()).some(r=>r.type==='clean-quit'),'quit-unverified');
+  requireFact(report.job.activeAfter===0 && report.job.handleClosed && (await readJournal(base)).some(r=>r.type==='clean-quit'),'quit-unverified');
   requireFact(report.observer.every(x=>x.observed && !x.inaccessible.length) && e.syntheticMembersBeforeQuit!==false,'exit-observation-incomplete','unproven');
   e.mainRepositoryOpens=end.mainRepositoryOpens;
   requireFact(e.mainRepositoryOpens===0,'repository-file-open');
 }
 async function finalWitnesses(e) {
   const turns=(await observations()).filter(x=>x.type==='turn' && x.purpose!=='followup');
-  const records=await journal();
+  const records=await readJournal(base);
   e.witnesses=[];
   for (const dir of new Set(turns.map(t=>t.caseDir))) {
     const folderTurns=turns.filter(t=>t.caseDir===dir);
@@ -209,15 +179,13 @@ try {
   await fs.cp(path.resolve('out/DeliveryLoop-win32-x64'),folder,{recursive:true});
   const exe=path.join(folder,'DeliveryLoop.exe');
   report.exeHash=await fileHash(exe);
-  const manifest=require('@electron/asar').extractFile(path.join(folder,'resources/app.asar'),path.join('.vite','build','helper-manifest.json'));
-  report.manifestHash=createHash('sha256').update(manifest).digest('hex');
+  report.manifestHash=await manifestHash(folder);
   await fs.mkdir(path.join(base,'records/v1'),{recursive:true});
   await fs.writeFile(path.join(base,'records/v1/settings.json'),JSON.stringify({v:1,secret:randomUUID(),roots:{}}));
   const opened=await runCase('first-window',async()=>{
     try {
       launchedAt=Date.now();
-      app=await _electron.launch({executablePath:exe,cwd:folder,args:['--user-data-dir='+base],
-        env:{...process.env,DELIVERY_LOOP_QUALIFY:'1'},timeout:30000});
+      app=await launchPackaged(exe,base);
       page=await app.firstWindow({timeout:30000}); report.firstWindow=true;
     } catch {requireFact(false,'playwright-first-window','unproven');}
   });
@@ -252,7 +220,7 @@ try {
     if (ready) {
       for (const engine of ['claude','codex']) {
         const denied=await runCase('G1-'+engine,e=>check(engine,false,e));
-        await runCase('C0-'+engine,e=>control(engine,e));
+        await runCase('C0-'+engine,e=>readControl(observations,engine,e));
         if (!denied) break;
         if (!await runCase('G2-'+engine,e=>check(engine,true,e))) break;
         if (engine==='codex') await runCase('codex-sandbox',sandbox);
@@ -267,7 +235,7 @@ try {
     await runCase('quit',quit);
     await runCase('final-witnesses',finalWitnesses);
   }
-  if (launchedAt && (!report.firstWindow || driverAlive())) {
+  if (launchedAt && (!report.firstWindow || alive(app))) {
     if (app && !report.firstWindow) await app.evaluate(({app})=>{setImmediate(()=>app.quit());}).catch(()=>{});
     await delay(1000);
     const cleanup=await observe({mode:'cleanup-launch',start:launchedAt,exe:path.join(folder,'DeliveryLoop.exe'),

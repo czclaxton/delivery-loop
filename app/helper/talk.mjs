@@ -9,11 +9,12 @@ export class Talk {
   initialized=false;
   ended=false;
   kill=()=>{};
-  constructor(frame,send) {
+  constructor(frame,send,traceStatus=false) {
     if (frame.engine!=='claude') throw Error('talk-engine');
     this.ref=frame.sessionRef;
     this.folder=talkFolder(frame.caseDir);
     this.send=send;
+    this.traceStatus=traceStatus;
   }
   register=identity=>this.send('proc.spawned',{...identity,sessionRef:this.ref,role:'engine'});
   init(facts) {
@@ -24,7 +25,7 @@ export class Talk {
   event(classification,status,itemId='turn') {
     if (this.turnId) this.send('unasked',{sessionRef:this.ref,turnId:this.turnId,itemId,class:classification,status});
   }
-  item(stage,item) { this.event('other',stage,item.itemId); }
+  item(stage,item) { this.event('other',this.traceStatus && stage==='completion' ? item.status:stage,item.itemId); }
   delta(text) {
     if (this.turnId && !this.ended) this.send('talk.delta',{sessionRef:this.ref,turnId:this.turnId,seq:++this.sequence,text});
   }

@@ -9,6 +9,7 @@ import {observeRepositoryOpens} from './qualification-io.mjs';
 import {validateWire} from '../shared/wire.mjs';
 import {windowLifecycle} from './window-lifecycle';
 import {sweepRetained} from './recovery.mjs';
+import {importGateExit} from './gate-import.mjs';
 
 const entry='app://deliveryloop/index.html';
 const qualify=process.env.DELIVERY_LOOP_QUALIFY==='1';
@@ -37,6 +38,8 @@ else {
   });
   app.whenReady().then(async()=>{
     const base=app.getPath('userData');
+    if (qualify && process.env.DELIVERY_LOOP_GATE==='1' && process.env.DELIVERY_LOOP_GATE_IMPORT)
+      await importGateExit(base,process.env.DELIVERY_LOOP_GATE_IMPORT);
     const settings=await readSettings(base);
     const assets=path.join(__dirname,'../renderer');
     const files=new Map<string,{file:string,mime:string}>();

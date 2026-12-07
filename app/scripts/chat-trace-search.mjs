@@ -10,8 +10,10 @@ export function traceRoots(userData,env=process.env,rawLogs=[]) {
 }
 
 export async function searchTraces(roots,needle) {
-  if (!needle || !roots.every(root=>root && path.isAbsolute(root))) throw Error('invalid-input');
-  const patterns=[Buffer.from(needle),Buffer.from(needle,'utf16le')];
+  const needles=[...new Set([needle].flat())];
+  if (!needles.length || needles.some(n=>typeof n!=='string' || !n) || !roots.every(root=>root && path.isAbsolute(root))) throw Error('invalid-input');
+  const patterns=needles.flatMap(n=>[Buffer.from(n),Buffer.from(n,'utf16le')]);
+  const overlap=Math.max(...patterns.map(p=>p.length))-1;
   const matches=[],unreadable=[],seen=new Set();
   async function visit(file,optional) {
     const key=process.platform==='win32'?file.toLowerCase():file;
@@ -24,14 +26,21 @@ export async function searchTraces(roots,needle) {
         for (const name of await fs.readdir(file)) await visit(path.join(file,name),false);
       } else if (stat.isFile()) {
         let count=0;
-        const tails=patterns.map(()=>Buffer.alloc(0));
+        let tail=Buffer.alloc(0);
+        let consumed=0;
+        const next=patterns.map(()=>0);
         for await (const chunk of createReadStream(file)) {
-          for (const [i,pattern] of patterns.entries()) {
-            const data=Buffer.concat([tails[i],chunk]);
-            let pos=0,found;
-            while ((found=data.indexOf(pattern,pos))>=0) {count++; pos=found+pattern.length;}
-            tails[i]=Buffer.from(data.subarray(Math.max(pos,data.length-pattern.length+1)));
+          const data=tail.length?Buffer.concat([tail,chunk]):chunk;
+          const base=consumed-tail.length;
+          for (const [index,pattern] of patterns.entries()) {
+            // Matches ending inside the previous chunk have already been counted.
+            let pos=Math.max(0,tail.length-pattern.length+1,next[index]-base),found;
+            while ((found=data.indexOf(pattern,pos))>=0) {
+              count++; pos=found+pattern.length; next[index]=base+pos;
+            }
           }
+          tail=Buffer.from(data.subarray(Math.max(0,data.length-overlap)));
+          consumed+=chunk.length;
         }
         if (count) matches.push({file,count});
       }

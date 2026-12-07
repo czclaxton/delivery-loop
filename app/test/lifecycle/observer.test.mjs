@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {test} from 'vitest';
 import {identity} from '../../src/shared/windows-process.mjs';
 import {safeDir} from '../../src/shared/check-fixture.mjs';
-import {injectKill,observeOwned,ownedSnapshot} from '../../gate/evidence.mjs';
+import {injectKill,observe,observeOwned,ownedSnapshot,until} from '../../gate/evidence.mjs';
 
 // Three synthetic processes, all launched in the disposable directory. Closing
 // stdin lets any remaining descendants exit if an assertion interrupts the test.
@@ -57,3 +57,34 @@ test('outside observer records the owned chain, rejects a reused identity and fl
     await fs.rm(base,{recursive:true,force:true,maxRetries:3});
   }
 },45000);
+
+test('armed observer waits for engine registration before killing the verified helper',async()=>{
+  const dir=await fs.mkdtemp(path.join(safeDir(os.tmpdir()),'dl-start-observer-'));
+  const code=`const child=require('node:child_process').spawn(process.execPath,['-e','process.stdin.resume()'],
+    {stdio:['pipe','ignore','ignore'],windowsHide:true});
+    console.log(child.pid);process.stdin.resume().on('end',()=>child.stdin.end());`;
+  const helper=spawn(process.execPath,['-e',code],{cwd:dir,stdio:['pipe','pipe','ignore'],windowsHide:true});
+  const exited=once(helper,'exit');
+  try {
+    const [line]=await once(createInterface({input:helper.stdout}),'line');
+    const epoch='synthetic',target={...identity(helper.pid),epoch,role:'helper',parentPid:process.pid};
+    const snapshot={epoch,processes:[{...identity(process.pid),epoch,role:'main',parentPid:process.ppid},target]};
+    const readyFile=path.join(dir,'armed.json'),registry=path.join(dir,'registry.json'),evidenceFile=path.join(dir,'before.json');
+    await fs.writeFile(registry,JSON.stringify(snapshot));
+    const result=observe({mode:'inject-start',snapshot,target,registry,readyFile,evidenceFile});
+    result.catch(()=>{});
+    await until(()=>fs.stat(readyFile).catch(()=>false),'not-armed',12000);
+    assert.equal(helper.exitCode,null);
+    const engine={...identity(Number(line)),epoch,role:'engine',parentPid:helper.pid};
+    await fs.writeFile(registry,JSON.stringify({...snapshot,processes:[...snapshot.processes,engine]}));
+    const pre=await result;
+    assert.deepEqual(pre.target,target);
+    assert.deepEqual(pre.survivors,[...snapshot.processes,engine]);
+    assert.deepEqual(JSON.parse(await fs.readFile(evidenceFile,'utf8')),pre);
+    await exited;
+    assert.ok(Date.now()-pre.killStarted<15000);
+  } finally {
+    helper.stdin.end();await exited;
+    await fs.rm(dir,{recursive:true,force:true,maxRetries:3});
+  }
+},30000);

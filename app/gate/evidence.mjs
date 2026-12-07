@@ -42,7 +42,7 @@ export function observe(request) {
   return new Promise((resolve,reject)=>{
     const child=spawn(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./observer.ps1',import.meta.url))],
-      {stdio:['pipe','pipe','ignore'],cwd:safeDir(os.tmpdir()),windowsHide:true,timeout:12000});
+      {stdio:['pipe','pipe','ignore'],cwd:safeDir(os.tmpdir()),windowsHide:true,timeout:request.mode==='inject-start'?60000:12000});
     let output='';
     child.stdout.setEncoding('utf8').on('data',chunk=>output+=chunk);
     child.once('error',reject);
@@ -86,6 +86,10 @@ export async function fuses(exe) {
     const byte=binary[wire+2+i];
     requireEvidence(byte===48 || byte===49,'fuse-value');
     if (i<8) requireEvidence(cliWire.includes(name+' is '+(byte===49?'Enabled':'Disabled')),'fuse-cli');
+    else {
+      const ninth=/^\s*(?:wasm_trap_handlers|WasmTrapHandlers|undefined) is (Enabled|Disabled|Removed|Inherited)\s*$/im.exec(cliWire);
+      if (ninth) requireEvidence(ninth[1]===(byte===49?'Enabled':'Disabled'),'fuse-cli');
+    }
     return [name,byte===49];
   }));
 }

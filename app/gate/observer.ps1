@@ -6,7 +6,7 @@ function Write-Observation($File,$Evidence) {
     $stream=[IO.File]::Open($File,'CreateNew','Write','Read')
     try {$stream.Write($bytes,0,$bytes.Length); $stream.Flush($true)} finally {$stream.Dispose()}
 }
-if ($inputRow.mode -in @('owned','inject')) {
+if ($inputRow.mode -in @('owned','inject','inject-start')) {
     Add-Type -Namespace DeliveryLoop -Name Observer -MemberDefinition @'
 [DllImport("kernel32.dll", SetLastError=true)]
 public static extern IntPtr OpenProcess(uint rights, bool inherit, int pid);
@@ -32,6 +32,23 @@ public static int Parent(IntPtr h) {
 }
 '@
     $snapshot = $inputRow.snapshot
+    if ($inputRow.mode -eq 'inject-start') {
+        # Compile and arm outside the job before Playwright clicks Run. Pin the old epoch.
+        Write-Observation $inputRow.readyFile @{armed=$true}
+        $deadline=[DateTime]::UtcNow.AddSeconds(45)
+        do {
+            $candidate=$null
+            try {$candidate=Get-Content -LiteralPath $inputRow.registry -Raw | ConvertFrom-Json} catch {}
+            if ($candidate -and $candidate.epoch -ceq $snapshot.epoch -and
+                @($candidate.processes | Where-Object {$_.role -ceq 'engine'}).Count -gt 0) {
+                $snapshot=$candidate
+                break
+            }
+            Start-Sleep -Milliseconds 10
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (!@($snapshot.processes | Where-Object {$_.role -ceq 'engine'}).Count) {throw 'engine start unobserved'}
+        $inputRow.mode='inject'
+    }
     $handles = @{}
     $survivors = @()
     $inaccessible = @()
@@ -51,7 +68,9 @@ public static int Parent(IntPtr h) {
             try {
                 if ([DeliveryLoop.Observer]::WaitForSingleObject($h,0) -eq 0) {continue}
                 if ([string][DeliveryLoop.Observer]::Created($h) -cne $row.createdAt) {$reused += $row; continue}
-                if ([DeliveryLoop.Observer]::Parent($h) -ne $row.parentPid) {$inaccessible += $row; continue}
+                $actualParent=[DeliveryLoop.Observer]::Parent($h)
+                if ($row.role -ceq 'member') {$row.parentPid=$actualParent}
+                if ($actualParent -ne $row.parentPid) {$inaccessible += $row; continue}
                 $survivors += $row
                 $key = [string]$row.pid
                 if (!$handles.ContainsKey($key)) {$handles[$key]=$h; $h=[IntPtr]::Zero}
@@ -75,6 +94,7 @@ public static int Parent(IntPtr h) {
                 $cursor=$parents[0]
             }
             $evidence.target=$target
+            $evidence.killStarted=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
             Write-Observation $inputRow.evidenceFile $evidence
             if (![DeliveryLoop.Observer]::TerminateProcess($handles[[string]$target.pid],1)) {throw 'kill failed'}
         }

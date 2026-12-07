@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 import {keyString} from '../src/shared/contract.mjs';
 import {fromHelper} from '../src/shared/wire.mjs';
 import {safeDir} from '../src/shared/check-fixture.mjs';
@@ -11,7 +12,7 @@ import {createCodex,prepareCodex} from './codex.mjs';
 import {Talk} from './talk.mjs';
 import {Check} from './check.mjs';
 
-export async function start(port,epoch,qualify) {
+export async function start(port,epoch,qualify,gate=false) {
   const send=(type,fields)=>{
     const frame={v:1,epoch,type,...fields};
     if (!fromHelper(frame,{epoch}).ok) throw Error('outgoing-frame');
@@ -28,13 +29,17 @@ export async function start(port,epoch,qualify) {
   try { codex=await prepareCodex(preflight,register); } catch { /* Unavailable is visible to the broker. */ }
   send('helper.ready',{runtime:'electron-utility',nodeVersion:process.versions.node,versions:{sdk,claude,codex:codex?.version ?? null},
     paths:{claude:claude ? exe:null,codex:codex?.bin ?? null}});
-  return sessionRouter({send,epoch,qualify,
-    claude:claude && (session=>import('./claude.mjs').then(m=>m.createClaude(session,exe))),
-    codex:codex && (session=>createCodex(session,codex)),
+  return sessionRouter({send,epoch,qualify,gate,
+    claude:claude && (session=>import('./claude.mjs').then(m=>m.createClaude(session,exe,undefined,gate ?
+      ()=>fs.appendFileSync(path.join(preflight,'invalid-init.jsonl'),JSON.stringify({sessionRef:session.ref})+'\n'):undefined))),
+    codex:codex && (session=>createCodex(session,{...codex,...(gate && {observeWrite:(id,result)=>{
+      const requestId=createHash('sha256').update(JSON.stringify([typeof id,id])).digest('hex');
+      fs.appendFileSync(path.join(preflight,'writes.jsonl'),JSON.stringify({epoch,sessionRef:session.ref,requestId,result})+'\n');
+    }})})),
     grandchild:()=>synthetic(preflight,register)});
 }
 
-export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}) {
+export function sessionRouter({send,epoch,qualify=false,gate=false,claude,codex,grandchild}) {
   const sessions=new Map(), decisions=new Map(), identities=new Map();
   function emit(type,fields) {
     if (type==='session.started') {
@@ -58,7 +63,7 @@ export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}
         if (stopping || slot) return;
         let check;
         try {
-          if (frame.profile==='talk') check=new Talk(frame,emit);
+          if (frame.profile==='talk') check=new Talk(frame,emit,gate);
           else {
             const dir=safeDir(frame.caseDir);
             if (path.relative(safeDir(os.tmpdir()),path.dirname(dir)) || !path.basename(dir).startsWith('dl-case-'))

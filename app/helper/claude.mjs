@@ -32,7 +32,7 @@ class Input {
   }
   close() { this.closed=true; this.put(null); }
 }
-export function createClaude(p,exe,query=sdkQuery) {
+export function createClaude(p,exe,query=sdkQuery,onInvalidInit=()=>{}) {
   const talk=p.profile==='talk';
   const folder=()=>talk ? talkFolder(p.folder):safeDir(p.folder);
   const callbacks=new Map(), fragments=new Set();
@@ -127,6 +127,7 @@ export function createClaude(p,exe,query=sdkQuery) {
           if (!msg.session_id || (p.session && msg.session_id!==p.session) || msg.permissionMode!=='default' ||
               msg.claude_code_version!=='2.1.337' || !Array.isArray(msg.tools) || !Array.isArray(msg.mcp_servers) ||
               (talk ? msg.tools.length!==0 || msg.mcp_servers.length!==0 : !msg.tools.includes('Bash')) || !Array.isArray(msg.plugins)) {
+            onInvalidInit();
             await p.stop('setup-error');
             return;
           }

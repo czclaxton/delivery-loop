@@ -161,6 +161,7 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
   function send(msg) {
     if (closed || p.abort.signal.aborted) throw Error('Closed connection')
     return new Promise((resolve,reject)=>child.stdin.write(JSON.stringify(msg)+'\n',e=>e ? reject(e) : resolve(undefined)))
+      .then(()=>{if (msg.result && ['accept','decline'].includes(msg.result.decision)) runtime.observeWrite?.(msg.id,msg.result.decision)})
   }
   function call(method,params,onResult) {
     return new Promise((resolve,reject) => {
