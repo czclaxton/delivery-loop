@@ -1,15 +1,21 @@
-import type {HelperHost} from '../main/helper-host';
-type Snapshot=ReturnType<HelperHost['snapshot']>;
+import type {Snapshot} from './state';
+
 type Row={row:Snapshot['recent'][number]};
-function DecisionText({row}:{row:Snapshot['recent'][number]}) {
-  return <>{row.result==='deny-recheck'?'Allowed by you, blocked by recheck':
-    row.decision==='allow_once'?'Allow once':row.decision==='reject_once'?'Deny':'Waiting'}</>;
+function DecisionText({row}:Row) {
+  if (row.result==='deny-recheck') return <>Allowed by you, blocked by recheck</>;
+  if (row.decision==='allow_once') return <>Allow once</>;
+  if (row.decision==='reject_once') return <>Deny</>;
+  return <>{row.source==='quit' || row.source==='crash' ? 'Cancelled' : 'No decision'}</>;
 }
-export function RecheckCard({row:r}:Row) {
-  return <article data-testid={'blocked-'+r.ticket}>
-      <h3>{r.engine} · {r.ticket.slice(0,8)}</h3><DecisionText row={r}/>
-    </article>;
+export function RecheckCard({row}:Row) {
+  return <article data-testid={'blocked-'+row.ticket}>
+    <h3>{row.engine} · {row.ticket.slice(0,8)}</h3><DecisionText row={row}/>
+  </article>;
 }
-export function RecentRow({row:r}:Row) {
-  return <p data-testid={'recent-'+r.ticket}>{new Date(r.time).toLocaleTimeString()} · {r.engine} · <DecisionText row={r}/> · {r.source ?? '—'} · {r.delivery} · {r.effect ?? 'Awaiting effect'}</p>;
+export function RecentRow({row}:Row) {
+  return <article data-testid={'recent-'+row.ticket}><h3>{row.engine} · {new Date(row.time).toLocaleString()}</h3>
+    <dl><dt>Decision</dt><dd><DecisionText row={row}/></dd>
+      <dt>Source</dt><dd>{row.source ?? '—'}</dd>
+      <dt>Delivery</dt><dd>{row.delivery}</dd>
+      <dt>Effect</dt><dd>{row.effect ?? 'Awaiting effect'}</dd></dl></article>;
 }

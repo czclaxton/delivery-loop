@@ -16,7 +16,8 @@
     "test:core": "node --test test/core/*.test.mjs",
     "test:adapters": "node --test test/adapters/*.test.mjs",
     "test:adapters:helper-runtime": "set \"ELECTRON_RUN_AS_NODE=1\" && node_modules\\electron\\dist\\electron.exe --test test/adapters/*.test.mjs",
-    "test:ledger": "vitest run --root . --environment node test/ledger/"
+    "test:ledger": "vitest run --root . --environment node test/ledger/",
+    "test:window": "vitest run --root . --environment node test/window/"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",

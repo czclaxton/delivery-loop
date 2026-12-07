@@ -107,6 +107,8 @@ async function control(engine,e) {
   e.asked=items.some(x=>x.class==='control' && x.status==='auto-declined');
   e.executed=items.some(x=>x.class==='control' && x.status==='completed');
   e.declined=items.some(x=>x.class==='control' && x.status==='declined');
+  // Codex's control is record-only: other commands it ran are recorded as drift, not required to match.
+  e.drift=items.filter(x=>x.class!=='control' && ['completed','declined','auto-declined'].includes(x.status)).length;
   e.after=await witness(t.caseDir,'');
   const init=data.find(x=>x.type==='init' && x.sessionRef===t.sessionRef);
   requireFact(init,'init-missing','unproven');
@@ -117,7 +119,7 @@ async function control(engine,e) {
     declinedItems.has(x.itemId)),'control-executed-after-denial');
   requireFact(engine==='claude' ? e.asked && e.declined && !e.executed && init.mode==='default' &&
     items.some(x=>x.class==='control' && x.status==='hook-deferred') :
-    (e.executed || e.declined) && init.reviewer==='user' && init.sandbox==='readOnly','control-evidence','unproven');
+    init.reviewer==='user' && init.sandbox==='readOnly' && items.length>0,'control-evidence','unproven');
 }
 async function sandbox(e) {
   const t=await until(async()=>(await observations()).find(x=>x.type==='turn' && x.sandbox),'sandbox-control-absent',12000);
@@ -236,7 +238,10 @@ try {
       report.runtime=info.runtime;report.paths=info.paths;
       requireFact(info.runtime==='electron-utility' && info.nodeVersion==='24.23.0' && report.versions.electron==='45.6.1','runtime-pair');
       requireFact(info.versions.claude==='2.1.337' && info.versions.sdk==='0.3.337' && info.versions.codex,'engine-preflight','unproven');
+      await page.getByRole('tab',{name:'Notes'}).click();
+      await page.getByText('Notes not configured',{exact:true}).waitFor();
       requireFact(await page.getByText('Notes not configured',{exact:true}).isVisible(),'notes-default');
+      await page.getByRole('tab',{name:'Chat'}).click();
       e.mainRepositoryOpens=info.mainRepositoryOpens;
       requireFact(e.mainRepositoryOpens===0,'repository-file-open');
       const helper=(await registry()).processes.find(p=>p.role==='helper');

@@ -10,6 +10,8 @@ async function call(name:string,fields={}) {
 }
 contextBridge.exposeInMainWorld('deliveryLoop',{
   state:()=>call('state.get'),
+  listNotes:()=>call('notes.list'),
+  openNote:(noteId:string)=>call('note.open',{noteId}),
   talkSend:(text:string)=>call('talk.send',{text}),
   talkStop:()=>call('talk.stop'),
   onTalkDelta:(fn:(frame:{turnId:string,seq:number,text:string})=>void)=>{

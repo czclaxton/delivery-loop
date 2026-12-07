@@ -1,10 +1,20 @@
 body { margin:0; background:#f5f6f3; color:#152d2e; font:16px/1.5 "Segoe UI",sans-serif; }
 main { max-width:58rem; margin:auto; padding:1.5rem 2rem; }
-h1,h2,h3,p { margin:.4rem 0; }
+h1,h2,h3,h4,p { margin:.4rem 0; }
 h2 { font-size:1.23rem; } h3 { font-size:1.05rem; }
 section { border-top:1px solid #b5c2bc; margin:1.5rem 0; padding-top:.75rem; }
 .engines { display:grid; grid-template-columns:repeat(auto-fit,minmax(14rem,1fr)); gap:.8rem; }
 article { border:1px solid #bdc9c3; border-radius:.4rem; padding:.9rem; background:white; margin:.6rem 0; }
-button { font:inherit; padding:.32rem .8rem; margin:.35rem .5rem 0 0; cursor:pointer; }
-pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#eef2ee; padding:.6rem; }
-p { overflow-wrap:anywhere; }
+button,textarea { font:inherit; }
+button { padding:.32rem .8rem; margin:.35rem .5rem 0 0; cursor:pointer; }
+button:disabled { cursor:default; }
+button[aria-selected="true"] { background:#174f49; color:white; }
+textarea { display:block; box-sizing:border-box; width:100%; padding:.6rem; }
+pre,.quote,.label,.prose { white-space:pre-wrap; overflow-wrap:anywhere; }
+pre { background:#eef2ee; padding:.6rem; }
+.banner { border-left:.25rem solid #347065; padding:.4rem .8rem; }
+dl { display:grid; grid-template-columns:max-content 1fr; gap:.2rem 1rem; margin:.5rem 0; }
+dd { margin:0; }
+a { color:#12594f; }
+p,article { overflow-wrap:anywhere; }
+:focus-visible { outline:2px solid #26655f; outline-offset:2px; }

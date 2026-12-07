@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {HelperHost} from './helper-host';
 import {readSettings} from './settings.mjs';
+import {listNotes} from './notes/index.mjs';
+import {openRecordedNote} from './notes/note-opens.mjs';
 import {observeRepositoryOpens} from './qualification-io.mjs';
 import {validateWire} from '../shared/wire.mjs';
 
@@ -75,6 +77,14 @@ else {
       });
     };
     invoke('state.get',()=>host.snapshot());
+    // Concurrent tab entries share discovery and publish one coherent revision.
+    let listing:Promise<ReturnType<HelperHost['updateNotes']>>;
+    invoke('notes.list',()=>listing ??= listNotes(settings).then(rows=>host.updateNotes(rows))
+      .finally(()=>{listing=undefined;}));
+    invoke('note.open',async ({noteId})=>{
+      try {return {v:1,...await openRecordedNote(base,noteId,settings)};}
+      catch {return {v:1,status:'unavailable'};}
+    });
     invoke('talk.send',f=>({v:1,status:host.talkSend(f.text)}));
     invoke('talk.stop',()=>({v:1,status:host.talkStop()}));
     invoke('check.run',f=>({v:1,status:host.run(f.engine)}));
@@ -85,7 +95,13 @@ else {
       if (x<5 || y>10 || (x>7 && y<5)) icon.writeUInt32LE(0xff438eaf,(y*16+x)*4);
     tray=new Tray(nativeImage.createFromBitmap(icon,{width:16,height:16}));
     tray.on('click',open); menu();
-    await win.loadURL(entry);
-    void host.start();
+    // The packaged window driver attaches to the blank window before loading the
+    // production entry. Window-only qualification requires no engine preflight.
+    if (process.env.DELIVERY_LOOP_WINDOW_CHECK==='1') {
+      await win.loadURL('about:blank');
+    } else {
+      await win.loadURL(entry);
+      void host.start();
+    }
   }).catch(()=>app.exit(1));
 }

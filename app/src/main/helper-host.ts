@@ -10,6 +10,7 @@ import {safeDir,newTalkFolder} from '../shared/check-fixture.mjs';
 import {launchEnv} from '../shared/environment.mjs';
 import {verifyManifest} from './manifest.mjs';
 import type {Job} from './job';
+import type {listNotes} from './notes/index.mjs';
 
 type Engine='claude'|'codex';
 type Purpose='control'|'fixture'|'followup'|'talk';
@@ -38,8 +39,10 @@ export class HelperHost {
   helper:any={status:'starting',runtime:null,nodeVersion:null};
   engines:any[]=['claude','codex'].map(name=>({name,version:null,mode:null,policy:null,sandbox:null,reviewer:null,pluginCount:null,status:'unknown'}));
   rev=0;
+  private notes:Awaited<ReturnType<typeof listNotes>>;
   constructor(private base:string,private qualify:boolean,private notify:(rev:number)=>void,private showError:(msg:string)=>void,
-      private notesConfigured:boolean,private repoOpens:()=>number,private pushDelta:(frame:{v:1,turnId:string,seq:number,text:string})=>void=()=>{}) {
+      notesConfigured:boolean,private repoOpens:()=>number,private pushDelta:(frame:{v:1,turnId:string,seq:number,text:string})=>void=()=>{}) {
+    this.notes={configured:notesConfigured,rows:[]};
     this.requests=new MainRequests({base,epoch:this.epoch,post:frame=>this.post(frame)});
   }
   private changed() { this.notify(++this.rev); }
@@ -107,7 +110,12 @@ export class HelperHost {
   }
   snapshot() {
     return {v:1,rev:this.rev,helper:this.helper,engines:this.engines,...this.requests.snapshot(),
-      talk:structuredClone(this.talk),notes:{configured:this.notesConfigured,rows:[]}};
+      talk:structuredClone(this.talk),notes:this.notes};
+  }
+  updateNotes(notes:typeof this.notes) {
+    this.notes=notes;
+    this.changed();
+    return {v:1,...notes,rev:this.rev};
   }
   busy() { return this.requests.closeAction(this.live.size)==='hide'; }
   async decide(ticket,option) {
@@ -273,8 +281,10 @@ export class HelperHost {
           else await this.requests.endTurn(s.ref,s.turn);
         }
         if (!this.stopping && s.completed && f.reason==='stopped') {
-          if (s.purpose==='control' && !s.sandbox && s.controlFinished &&
-              (s.engine!=='claude' || s.controlAsked) && !fs.existsSync(path.join(s.dir,'witness.txt'))) {
+          // Codex's control is record-only (spec "Check profile"): an unrecognised or unasked control
+          // command is journalled as drift and does not hold back fixture checks. Claude's must be asked and denied.
+          if (s.purpose==='control' && !s.sandbox &&
+              (s.engine==='codex' || (s.controlFinished && s.controlAsked)) && !fs.existsSync(path.join(s.dir,'witness.txt'))) {
             this.controls.add(s.engine);
             this.newSession(s.engine,'fixture');
           } else if (this.qualify && s.engine==='codex' && s.allowed) this.newSession('codex','control',true);
