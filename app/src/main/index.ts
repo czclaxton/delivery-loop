@@ -4,7 +4,7 @@ import path from 'node:path';
 import {HelperHost} from './helper-host';
 import {readSettings} from './settings.mjs';
 import {observeRepositoryOpens} from './qualification-io.mjs';
-import {validate} from '../shared/contract.mjs';
+import {validateWire} from '../shared/wire.mjs';
 
 const entry='app://deliveryloop/index.html';
 const qualify=process.env.DELIVERY_LOOP_QUALIFY==='1';
@@ -57,17 +57,18 @@ else {
     win.webContents.on('will-redirect',e=>e.preventDefault());
     win.on('page-title-updated',e=>{e.preventDefault();win.setTitle(title);});
     host=new HelperHost(base,qualify,rev=>{
-      if (!win.isDestroyed()) win.webContents.send('state.changed',{v:1,rev});
+      const frame={v:1,rev};
+      if (!win.isDestroyed() && validateWire('state.changed',frame).ok) win.webContents.send('state.changed',frame);
       menu();
     },message=>{title='Delivery Loop · '+message; if (!win.isDestroyed()) win.setTitle(title);},
     Object.keys(settings.roots).length>0,repoOpens);
     if (qualify) Object.defineProperty(globalThis,'__dlQualify',{value:host.qualification()});
     const invoke=(channel:string,handler:(message:any)=>any)=>{
-      ipcMain.handle(channel,async(e,payload)=>{
-        if (win.isDestroyed() || !e.senderFrame || e.sender!==win.webContents || e.senderFrame!==e.sender.mainFrame ||
-            e.senderFrame.url!==entry || !validate(channel,payload).ok) throw Error('invalid-invocation');
+      ipcMain.handle(channel,async(e,payload,...extra)=>{
+        if (extra.length || win.isDestroyed() || !e.senderFrame || e.sender!==win.webContents || e.senderFrame!==e.sender.mainFrame ||
+            e.senderFrame.url!==entry || !validateWire(channel,payload).ok) throw Error('invalid-invocation');
         const reply=await handler(payload);
-        if (!validate(channel+'.reply',reply).ok) throw Error('invalid-reply');
+        if (!validateWire(channel+'.reply',reply).ok) throw Error('invalid-reply');
         return reply;
       });
     };

@@ -68,14 +68,23 @@ export class Ledger {
         return old.state === 'pending' ? old.ticket : null;
       }
       const turn = JSON.stringify([open.sessionRef,open.turnId]);
-      if (this.#stopping || this.#closed.has(k) || this.#lostEngines.has(open.key.engine) ||
+      if (this.#closed.has(k) || this.#lostEngines.has(open.key.engine) ||
           open.seq <= (this.#lastOpenSeq.get(turn) ?? -1) ||
-          this.#endedSessions.has(open.sessionRef) || this.#endedTurns.has(turn) ||
-          this.ports.canAccept?.() === false) return null;
+          this.#endedSessions.has(open.sessionRef) || this.#endedTurns.has(turn)) return null;
+      if (this.#stopping || this.ports.canAccept?.() === false) {
+        this.#closed.add(k);
+        this.#send('request.cancel',{key:open.key,reason:this.#stopping ? 'quit':'aborted'});
+        return null;
+      }
       /** @type {Entry} */
       const row = {open, ticket:this.#fresh(), time:new Date(this.ports.now()).toISOString(),
         state:'pending', decision:null, decisionId:null, source:null, result:null, effect:null, retried:false, deadline:0};
-      await this.#flush(row,'opened',{command:open.command,commandClass,profile:'check'});
+      try { await this.#flush(row,'opened',{command:open.command,commandClass,profile:'check'}); }
+      catch {
+        this.#closed.add(k);
+        this.#send('request.cancel',{key:open.key,reason:'aborted'});
+        return null;
+      }
       this.#lastOpenSeq.set(turn,open.seq);
       this.#entries.set(k,row);
       this.#tickets.set(row.ticket,row);
@@ -186,7 +195,9 @@ export class Ledger {
         } else {
           row.retried = true;
           row.deadline = this.ports.now()+10_000;
-          this.#send('decision',{key:structuredClone(row.open.key),decisionId:row.decisionId,optionId:row.decision});
+          if (!this.#closed.has(keyString(row.open.key)) &&
+              !this.#endedTurns.has(JSON.stringify([row.open.sessionRef,row.open.turnId])))
+            this.#send('decision',{key:structuredClone(row.open.key),decisionId:row.decisionId,optionId:row.decision});
         }
       }
     });
@@ -211,6 +222,9 @@ export class Ledger {
       this.#stopping = true;
       await this.#endMatching(() => true,'quit',false);
     });
+  }
+  get awaitingDelivery() {
+    return [...this.#entries.values()].some(row => row.state === 'decided');
   }
   snapshot() {
     const rows = [...this.#entries.values()];

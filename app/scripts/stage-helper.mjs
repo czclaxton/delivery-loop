@@ -13,7 +13,7 @@ if (path.dirname(stage)!==build) throw Error('Unexpected helper destination');
 await fs.rm(stage,{recursive:true,force:true});
 await fs.mkdir(stage,{recursive:true});
 await fs.cp('helper',path.join(stage,'helper'),{recursive:true});
-for (const file of ['contract.mjs','check-fixture.mjs','environment.mjs','windows-process.mjs']) {
+for (const file of ['contract.mjs','contract-table.mjs','wire.mjs','check-fixture.mjs','environment.mjs','windows-process.mjs']) {
   await fs.mkdir(path.join(stage,'src/shared'),{recursive:true});
   await fs.copyFile('src/shared/'+file,path.join(stage,'src/shared',file));
 }
@@ -44,7 +44,7 @@ async function stagePackage(name,from,optional=false) {
     await stagePackage(dep,source,dep in (pkg.optionalDependencies ?? {}) || pkg.peerDependenciesMeta?.[dep]?.optional);
   }
 }
-for (const name of ['@anthropic-ai/claude-agent-sdk','@anthropic-ai/claude-agent-sdk-win32-x64','koffi']) {
+for (const name of ['@anthropic-ai/claude-agent-sdk','@anthropic-ai/claude-agent-sdk-win32-x64','koffi','zod']) {
   await stagePackage(name,root);
 }
 const manifest = await inventory(stage);

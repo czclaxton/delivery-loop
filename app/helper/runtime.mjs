@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {keyString,validate} from '../src/shared/contract.mjs';
+import {keyString} from '../src/shared/contract.mjs';
+import {fromHelper} from '../src/shared/wire.mjs';
 import {safeDir} from '../src/shared/check-fixture.mjs';
 import {probe,synthetic} from './processes.mjs';
 import {createCodex,prepareCodex} from './codex.mjs';
@@ -12,7 +13,7 @@ import {Check} from './check.mjs';
 export async function start(port,epoch,qualify) {
   const send=(type,fields)=>{
     const frame={v:1,epoch,type,...fields};
-    if (!validate(type,frame,{epoch}).ok) throw Error('outgoing-frame');
+    if (!fromHelper(frame,{epoch}).ok) throw Error('outgoing-frame');
     port.postMessage(frame);
   };
   const preflight=safeDir(fs.mkdtempSync(path.join(safeDir(os.tmpdir()),'dl-preflight-')));

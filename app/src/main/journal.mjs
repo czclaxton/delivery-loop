@@ -136,6 +136,19 @@ export class Journal {
     return rows;
   }
 
+  async readAll() {
+    await this.#tail;
+    let names;
+    try { names = await this.io.readdir(this.dir); }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    const rows = [];
+    for (const name of names.sort()) {
+      if (/^\d{4}-(?:0[1-9]|1[0-2])\.jsonl$/.test(name))
+        for (const row of await this.readEvents(name.slice(0,7))) rows.push(row);
+    }
+    return rows;
+  }
+
   /** @param {Event[]} events chronological, across all relevant months
    * @param {{epoch:string,quitting?:boolean}[]} [processes] retained epoch snapshots */
   async reconcile(events,processes = []) {
