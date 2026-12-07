@@ -126,7 +126,7 @@ if (app) await run('window exit',async()=>{
 const alive=()=>{ try { return app.process().exitCode===null && !app.process().signalCode; } catch { return false; } };
 if (launchedAt && (!app || alive())) {
   await run('cleanup launch',async()=>{
-    const cleanup=await observe({mode:'cleanup-launch',start:launchedAt,exe});
+    const cleanup=await observe({mode:'cleanup-launch',start:launchedAt,exe,evidenceFile:path.join(root,'before-cleanup.json')});
     report.retired=cleanup.retired;
   });
 }

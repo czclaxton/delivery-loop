@@ -50,6 +50,7 @@ export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}
     send(type,fields);
   }
   let stopping=false;
+  const cancellationWrites=new Set();
   async function receive(frame) {
     const slot=sessions.get(frame.sessionRef);
     switch (frame.type) {
@@ -100,7 +101,11 @@ export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}
           }
           if (entry?.active && !prior) decisions.set(frame.decisionId,{token,option:frame.optionId});
         }
-        if (entry) await check.settle(entry,frame.type==='decision' ? frame:null,'aborted');
+        if (entry) {
+          const write=check.settle(entry,frame.type==='decision' ? frame:null,'aborted');
+          if (frame.type==='request.cancel') cancellationWrites.add(write);
+          try {await write;} finally {cancellationWrites.delete(write);}
+        }
         break;
       }
       case 'session.stop':
@@ -112,6 +117,7 @@ export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}
         break;
       case 'shutdown':
         stopping=true;
+        await Promise.all(cancellationWrites);
         await Promise.all([...sessions.values()].map(s=>s.check.stop('quit')));
         send('shutdown.done',{pendingCount:0});
         break;

@@ -126,8 +126,10 @@ export class Ledger {
       return Promise.resolve(false);
     const k = keyString(key);
     return this.#serial(async () => {
-      this.#closed.add(k);
       const row = this.#entries.get(k);
+      // An answered notification may overtake a lost acknowledgement. The
+      // helper can re-ack the consumed decision from its cache.
+      if (!(reason === 'answered' && row?.state === 'decided')) this.#closed.add(k);
       return row ? this.#retire(row, reason, notify) : false;
     });
   }
@@ -188,18 +190,20 @@ export class Ledger {
   }
   tick() {
     return this.#serial(async () => {
+      let changed=false;
       for (const row of this.#entries.values()) {
         if (row.state !== 'decided' || this.ports.now() < row.deadline) continue;
         if (row.retried) {
           await this.#stopSession(row.open.sessionRef,'delivery-unknown');
+          changed=true;
         } else {
           row.retried = true;
           row.deadline = this.ports.now()+10_000;
-          if (!this.#closed.has(keyString(row.open.key)) &&
-              !this.#endedTurns.has(JSON.stringify([row.open.sessionRef,row.open.turnId])))
+          if (!this.#closed.has(keyString(row.open.key)))
             this.#send('decision',{key:structuredClone(row.open.key),decisionId:row.decisionId,optionId:row.decision});
         }
       }
+      return changed;
     });
   }
   /** @param {string} sessionRef @param {string} turnId */
@@ -231,6 +235,9 @@ export class Ledger {
   }
   get awaitingDelivery() {
     return [...this.#entries.values()].some(row => row.state === 'decided');
+  }
+  awaitingSession(ref) {
+    return [...this.#entries.values()].some(row => row.state === 'decided' && row.open.sessionRef===ref);
   }
   snapshot() {
     const rows = [...this.#entries.values()];

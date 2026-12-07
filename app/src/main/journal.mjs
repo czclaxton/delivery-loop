@@ -14,7 +14,7 @@ const fields = {
   opened:[...request,'commandClass','commandHash'], decided:[...request,'decisionId','source','optionId','delivery'],
   applied:[...request,'decisionId','delivery','result'], unknown:[...request,'decisionId','delivery'],
   effect:[...request,'decisionId','effect'], cancelled:[...request,'reason','source','delivery'],
-  recovered:[], 'quit-unverified':[], 'clean-quit':[]
+  recovered:[], 'quit-unverified':['activeProcesses'], 'clean-quit':['reason']
 };
 const types = new Set(Object.keys(fields));
 const enums = {
@@ -57,6 +57,8 @@ function serialize(e,time,recovered) {
     if (allowed.includes(name) && values.includes(e[name])) out[name] = e[name];
   }
   if (allowed.includes('pluginCount') && Number.isSafeInteger(e.pluginCount) && e.pluginCount>=0) out.pluginCount=e.pluginCount;
+  if (allowed.includes('activeProcesses') && Number.isSafeInteger(e.activeProcesses) && e.activeProcesses>=0)
+    out.activeProcesses=e.activeProcesses;
   if (allowed.includes('commandHash') && typeof e.command === 'string') out.commandHash = digest(e.command);
   return out;
 }
@@ -155,7 +157,8 @@ export class Journal {
   /** @param {Event[]} events chronological, across all relevant months
    * @param {{epoch:string,quitting?:boolean}[]} [processes] retained epoch snapshots */
   async reconcile(events,processes = []) {
-    const finished = new Set(events.filter(e => ['clean-quit','recovered'].includes(e.type)).map(e => e.epoch));
+    const finished = new Set(events.filter(e => e.type==='recovered' ||
+      e.type==='clean-quit' && e.reason!=='unflushed').map(e => e.epoch));
     const quitting = new Set(processes.filter(p => p.quitting).map(p => appId(p.epoch)));
     const epochs = new Map();
     for (const e of events) {

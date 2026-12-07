@@ -1,4 +1,4 @@
-import {app,BrowserWindow,ipcMain,Menu,nativeImage,protocol,session,Tray} from 'electron';
+import {app,BrowserWindow,ipcMain,Menu,protocol,session,Tray} from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {HelperHost} from './helper-host';
@@ -7,6 +7,8 @@ import {listNotes} from './notes/index.mjs';
 import {openRecordedNote} from './notes/note-opens.mjs';
 import {observeRepositoryOpens} from './qualification-io.mjs';
 import {validateWire} from '../shared/wire.mjs';
+import {windowLifecycle} from './window-lifecycle';
+import {sweepRetained} from './recovery.mjs';
 
 const entry='app://deliveryloop/index.html';
 const qualify=process.env.DELIVERY_LOOP_QUALIFY==='1';
@@ -15,20 +17,23 @@ protocol.registerSchemesAsPrivileged([{scheme:'app',privileges:{standard:true,se
 if (!app.requestSingleInstanceLock()) app.exit();
 else {
   let win:BrowserWindow, host:HelperHost, tray:Tray, quitting=false, title='Delivery Loop';
-  function open() { if (win) {win.show(); if (win.isMinimized()) win.restore(); win.focus();} }
+  let actions:ReturnType<typeof windowLifecycle>;
   function menu() {
     if (!tray) return;
     const n=host?.snapshot().pending.length ?? 0;
     tray.setToolTip('Delivery Loop · '+n+' waiting');
-    tray.setContextMenu(Menu.buildFromTemplate([{label:'Open',click:open},
-      {label:'Quit (cancels '+n+' waiting)',click:()=>app.quit()}]));
+    tray.setContextMenu(Menu.buildFromTemplate([{label:'Open',click:actions.open},
+      {label:'Quit (cancels '+n+' waiting)',click:actions.quit}]));
   }
-  app.on('second-instance',open);
+  app.on('second-instance',()=>actions?.open());
   app.on('before-quit',event=>{
     event.preventDefault();
     if (quitting) return;
     quitting=true;
-    Promise.resolve(host?.quit()).then(()=>app.exit(0),()=>app.exit(1));
+    Promise.resolve(host?.quit()).then(verified=>{
+      if (verified===false) {quitting=false; actions.open();}
+      else app.exit(0);
+    },()=>{if (!host || !host.hasJob()) app.exit(1); else {quitting=false; actions.open();}});
   });
   app.whenReady().then(async()=>{
     const base=app.getPath('userData');
@@ -58,15 +63,20 @@ else {
     win.webContents.on('will-frame-navigate',e=>e.preventDefault());
     win.webContents.on('will-redirect',e=>e.preventDefault());
     win.on('page-title-updated',e=>{e.preventDefault();win.setTitle(title);});
+    const native=await import('../shared/windows-process.mjs');
     host=new HelperHost(base,qualify,rev=>{
       const frame={v:1,rev};
-      if (!win.isDestroyed() && validateWire('state.changed',frame).ok) win.webContents.send('state.changed',frame);
+      if (!win.isDestroyed() && !win.webContents.isCrashed() && validateWire('state.changed',frame).ok)
+        win.webContents.send('state.changed',frame);
       menu();
     },message=>{title='Delivery Loop · '+message; if (!win.isDestroyed()) win.setTitle(title);},
     Object.keys(settings.roots).length>0,repoOpens,frame=>{
-      if (!win.isDestroyed() && validateWire('talk.delta',frame).ok) win.webContents.send('talk.delta',frame);
-    });
-    if (qualify) Object.defineProperty(globalThis,'__dlQualify',{value:host.qualification()});
+      if (!win.isDestroyed() && !win.webContents.isCrashed() && validateWire('talk.delta',frame).ok)
+        win.webContents.send('talk.delta',frame);
+    },{mainIdentity:()=>native.identity(process.pid),sweep:async previous=>sweepRetained(previous,native.inspectRetained)});
+    actions=windowLifecycle(win,()=>quitting || host.busy(),()=>app.quit());
+    if (qualify) Object.defineProperty(globalThis,'__dlQualify',{value:Object.freeze({...host.qualification(),
+      trayOpen:actions.open,trayQuit:actions.quit,windowClose:()=>win.close()})});
     const invoke=(channel:string,handler:(message:any)=>any)=>{
       ipcMain.handle(channel,async(e,payload,...extra)=>{
         if (extra.length || win.isDestroyed() || !e.senderFrame || e.sender!==win.webContents || e.senderFrame!==e.sender.mainFrame ||
@@ -79,9 +89,12 @@ else {
     invoke('state.get',()=>host.snapshot());
     // Concurrent tab entries share discovery and publish one coherent revision.
     let listing:Promise<ReturnType<HelperHost['updateNotes']>>;
-    invoke('notes.list',()=>listing ??= listNotes(settings).then(rows=>host.updateNotes(rows))
-      .finally(()=>{listing=undefined;}));
+    invoke('notes.list',()=>{
+      if (host.isStopping) return {v:1,...host.snapshot().notes,rev:host.rev};
+      return listing ??= listNotes(settings).then(rows=>host.updateNotes(rows)).finally(()=>{listing=undefined;});
+    });
     invoke('note.open',async ({noteId})=>{
+      if (host.isStopping) return {v:1,status:'unavailable'};
       try {return {v:1,...await openRecordedNote(base,noteId,settings)};}
       catch {return {v:1,status:'unavailable'};}
     });
@@ -89,12 +102,12 @@ else {
     invoke('talk.stop',()=>({v:1,status:host.talkStop()}));
     invoke('check.run',f=>({v:1,status:host.run(f.engine)}));
     invoke('request.decide',async f=>({v:1,status:await host.decide(f.ticket,f.optionId)}));
-    win.on('close',e=>{if (!quitting && host.busy()) {e.preventDefault(); win.hide();} else if (!quitting) {e.preventDefault();app.quit();}});
-    const icon=Buffer.alloc(16*16*4);
-    for (let y=2;y<14;y++) for (let x=2;x<14;x++)
-      if (x<5 || y>10 || (x>7 && y<5)) icon.writeUInt32LE(0xff438eaf,(y*16+x)*4);
-    tray=new Tray(nativeImage.createFromBitmap(icon,{width:16,height:16}));
-    tray.on('click',open); menu();
+    win.on('close',actions.close);
+    win.webContents.on('render-process-gone',()=>{
+      if (!quitting && !win.isDestroyed()) void win.loadURL(entry);
+    });
+    tray=new Tray(app.isPackaged ? path.join(process.resourcesPath,'tray.ico') : path.join(app.getAppPath(),'assets','tray.ico'));
+    tray.on('click',actions.open); menu();
     // The packaged window driver attaches to the blank window before loading the
     // production entry. Window-only qualification requires no engine preflight.
     if (process.env.DELIVERY_LOOP_WINDOW_CHECK==='1') {

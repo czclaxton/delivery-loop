@@ -18,7 +18,8 @@ export class MainRequests extends Ledger {
   quitting = false;
   #recovery;
   #incomplete = false;
-  constructor({base,epoch,post,now=Date.now,rng=randomUUID,journal=new Journal({base,now})}) {
+  #history = [];
+  constructor({base,epoch,post,now=Date.now,rng=randomUUID,journal=new Journal({base,now}),sweep=async snapshot=>{}}) {
     // A later successful append may clear write-error. An omitted terminal
     // record still needs reconciliation, even if storage recovers during quit.
     super({epoch,now,rng,canAccept:() => journal.canAccept(),flush:async event => {
@@ -29,6 +30,7 @@ export class MainRequests extends Ledger {
       }
     },send:post});
     this.journal = journal;
+    this.sweep = sweep;
     this.file = path.join(base,'records/v1/runtime/processes.json');
   }
   #save() {
@@ -45,6 +47,17 @@ export class MainRequests extends Ledger {
     try { previous = JSON.parse(await fs.promises.readFile(this.file,'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     await this.journal.reconcile(await this.journal.readAll(),previous ? [previous] : []);
+    if (previous) await this.sweep(previous);
+    const history = new Map();
+    for (const e of await this.journal.readAll()) {
+      if (e.type==='opened') history.set(e.ticket,{ticket:e.ticket,time:e.time,engine:e.engine,
+        decision:null,source:null,delivery:'none',result:null,effect:null});
+      const row=history.get(e.ticket);
+      if (!row) continue;
+      if (e.type==='decided') row.decision=e.optionId;
+      for (const field of ['source','delivery','result','effect']) if (e[field]) row[field]=e[field];
+    }
+    this.#history=[...history.values()].filter(row=>row.engine).slice(-10).reverse();
     this.#save();
   }
   register(role,pid,createdAt,parentPid,sessionRef) {
@@ -52,7 +65,8 @@ export class MainRequests extends Ledger {
     this.#save();
   }
   snapshot() {
-    return {...super.snapshot(),recordStatus:this.journal.canAccept() ? 'ready':'write-error'};
+    const {pending,recent}=super.snapshot();
+    return {pending,recent:[...recent,...this.#history].slice(0,10),recordStatus:this.journal.canAccept() ? 'ready':'write-error'};
   }
   closeAction(liveSessions) {
     return liveSessions || this.awaitingDelivery || this.snapshot().pending.length ? 'hide':'quit';
@@ -63,8 +77,11 @@ export class MainRequests extends Ledger {
     try { this.#save(); }
     finally { await this.stop(); }
   }
-  async finishQuit() {
-    if (this.awaitingDelivery) await this.crash();
-    if (!this.#incomplete) await this.journal.flush({type:'clean-quit',epoch:this.ports.epoch});
+  async finishQuit(activeProcesses=undefined) {
+    if (activeProcesses!==0) return;
+    if (this.awaitingDelivery) throw Error('unresolved-quit');
+    // Job verification and durability are independent. Keep the recovery
+    // obligation when the final append succeeds after an earlier write failed.
+    await this.journal.flush({type:'clean-quit',epoch:this.ports.epoch,...(this.#incomplete && {reason:'unflushed'})});
   }
 }

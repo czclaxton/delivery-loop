@@ -15,9 +15,9 @@ module.exports = {
     name:'DeliveryLoop',
     electronZipDir:zipDir,
     prune:false,
-    extraResource:['build/helper'],
+    extraResource:['build/helper','assets/tray.ico'],
     asar:{unpack:'**/node_modules/{koffi,@koromix/koffi-win32-x64}/**/*'},
-    ignore:[/^\/(?:helper|build|src|test|gate|scripts|out)(?:\/|$)/,
+    ignore:[/^\/(?:helper|build|src|test|gate|scripts|out|assets)(?:\/|$)/,
       /^\/node_modules\/(?!koffi(?:\/|$)|@koromix(?:\/|$))/,
       /^\/node_modules\/@koromix\/(?!koffi-win32-x64(?:\/|$))/,
       /^\/node_modules\/@anthropic-ai\/claude-agent-sdk(?:-win32-x64)?(?:\/|$)/]

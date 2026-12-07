@@ -165,9 +165,9 @@ async function quit(e) {
   const lastMembers=await members().catch(()=>[]);
   const synthetic=report.cases.find(c=>c.case==='synthetic-grandchild' && c.outcome==='pass');
   if (synthetic) e.syntheticMembersBeforeQuit=synthetic.processes.every(p=>lastMembers.some(id=>same(p,id)));
+  requireFact(driverAlive(),'app-exited-before-quit','unproven');
   const child=app.process();
-  // Schedule the same app.quit() used by the tray and return before the evaluation context disappears.
-  await app.evaluate(({app})=>{setImmediate(()=>app.quit());});
+  await app.evaluate(()=>{setImmediate(()=>globalThis.__dlQualify.trayQuit());});
   await until(()=>child.exitCode!==null || child.signalCode,'quit-timeout',45000);
   const exited=Date.now();
   const records=(await registry()).processes;
@@ -270,7 +270,8 @@ try {
   if (launchedAt && (!report.firstWindow || driverAlive())) {
     if (app && !report.firstWindow) await app.evaluate(({app})=>{setImmediate(()=>app.quit());}).catch(()=>{});
     await delay(1000);
-    const cleanup=await observe({mode:'cleanup-launch',start:launchedAt,exe:path.join(folder,'DeliveryLoop.exe')}).catch(()=>null);
+    const cleanup=await observe({mode:'cleanup-launch',start:launchedAt,exe:path.join(folder,'DeliveryLoop.exe'),
+      evidenceFile:path.join(reportDir,'before-cleanup.json')}).catch(()=>null);
     report.observer.push({cleanup:cleanup?.retired ?? null});
   }
   const worst=report.cases.find(c=>c.outcome==='fail') ?? report.cases.find(c=>c.outcome==='unproven');

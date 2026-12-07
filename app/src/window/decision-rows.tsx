@@ -16,6 +16,6 @@ export function RecentRow({row}:Row) {
   return <article data-testid={'recent-'+row.ticket}><h3>{row.engine} · {new Date(row.time).toLocaleString()}</h3>
     <dl><dt>Decision</dt><dd><DecisionText row={row}/></dd>
       <dt>Source</dt><dd>{row.source ?? '—'}</dd>
-      <dt>Delivery</dt><dd>{row.delivery}</dd>
+      <dt>Delivery</dt><dd>{row.delivery==='unknown'?'Delivery unknown, check the effect':row.delivery}</dd>
       <dt>Effect</dt><dd>{row.effect ?? 'Awaiting effect'}</dd></dl></article>;
 }

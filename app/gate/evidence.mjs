@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -41,7 +42,7 @@ export function observe(request) {
   return new Promise((resolve,reject)=>{
     const child=spawn(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./observer.ps1',import.meta.url))],
-      {stdio:['pipe','pipe','ignore'],windowsHide:true,timeout:12000});
+      {stdio:['pipe','pipe','ignore'],cwd:safeDir(os.tmpdir()),windowsHide:true,timeout:12000});
     let output='';
     child.stdout.setEncoding('utf8').on('data',chunk=>output+=chunk);
     child.once('error',reject);
@@ -51,6 +52,25 @@ export function observe(request) {
     child.stdin.on('error',()=>{});
     child.stdin.end(JSON.stringify(request));
   });
+}
+
+// Retain this snapshot in the gate before a kill or relaunch replaces the epoch.
+export async function ownedSnapshot(userData) {
+  const snapshot=JSON.parse(await fs.readFile(path.join(userData,'records/v1/runtime/processes.json'),'utf8'));
+  requireEvidence(Array.isArray(snapshot.processes) && snapshot.processes.every(p=>
+    p.epoch===snapshot.epoch && Number.isSafeInteger(p.pid) && p.pid>0 &&
+    Number.isSafeInteger(p.parentPid) && typeof p.createdAt==='string' && /^\d+$/.test(p.createdAt)),
+    'invalid-process-snapshot','unproven');
+  return snapshot;
+}
+export function observeOwned(snapshot) {
+  return observe({mode:'owned',snapshot});
+}
+export async function injectKill(snapshot,target,evidenceFile) {
+  requireEvidence(['main','helper','engine'].includes(target.role) &&
+    snapshot.processes.some(p=>p.role===target.role && same(p,target)),'unregistered-target');
+  // The observer flushes the pre-kill observation while it still owns the verified handles.
+  return observe({mode:'inject',snapshot,target,evidenceFile:path.resolve(evidenceFile)});
 }
 export async function fuses(exe) {
   const cli=path.join(path.dirname(process.env.npm_execpath ?? path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js')),'npx-cli.js');

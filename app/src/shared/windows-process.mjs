@@ -21,3 +21,24 @@ export function createdTicks(handle) {
   return (created.readBigUInt64LE() + 504911232000000000n).toString();
 }
 export const identity = pid => ({pid,createdAt:withProcess(pid,0x1000,createdTicks)});
+
+const queryBasic=koffi.load('ntdll.dll').func('int NtQueryInformationProcess(void *process, uint32_t cls, void *info, uint32_t len, void *written)');
+const terminateProcess=api('int TerminateProcess(void *handle, uint32_t code)');
+const waitForExit=api('uint32_t WaitForSingleObject(void *handle, uint32_t ms)');
+export function inspectRetained(pid,inspect) {
+  const h=openProcess(0x100000|0x0400|1,0,pid);
+  if (!h) {
+    const code=lastError();
+    if (code===87) return;
+    throw Error('retained-process-unavailable');
+  }
+  try {
+    if (waitForExit(h,0)===0) return;
+    const info=Buffer.alloc(48);
+    if (queryBasic(h,0,info,info.length,null)!==0) throw Error('retained-parent-unavailable');
+    inspect({createdAt:createdTicks(h),parentPid:Number(info.readBigUInt64LE(40)),terminate() {
+      if (!terminateProcess(h,1) && waitForExit(h,0)!==0) throw Error('retained-process-termination');
+      if (waitForExit(h,5000)!==0) throw Error('retained-process-survived');
+    }});
+  } finally {closeHandle(h);}
+}
