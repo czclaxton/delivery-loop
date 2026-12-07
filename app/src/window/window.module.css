@@ -1,0 +1,10 @@
+body { margin:0; background:#f5f6f3; color:#152d2e; font:16px/1.5 "Segoe UI",sans-serif; }
+main { max-width:58rem; margin:auto; padding:1.5rem 2rem; }
+h1,h2,h3,p { margin:.4rem 0; }
+h2 { font-size:1.23rem; } h3 { font-size:1.05rem; }
+section { border-top:1px solid #b5c2bc; margin:1.5rem 0; padding-top:.75rem; }
+.engines { display:grid; grid-template-columns:repeat(auto-fit,minmax(14rem,1fr)); gap:.8rem; }
+article { border:1px solid #bdc9c3; border-radius:.4rem; padding:.9rem; background:white; margin:.6rem 0; }
+button { font:inherit; padding:.32rem .8rem; margin:.35rem .5rem 0 0; cursor:pointer; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#eef2ee; padding:.6rem; }
+p { overflow-wrap:anywhere; }

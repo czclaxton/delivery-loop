@@ -49,8 +49,8 @@ export class Ledger {
     return this.ports.flush({...key, sessionRef, turnId, itemId, kind,
       ticket:row.ticket, type, ...fields});
   }
-  /** @param {Open} frame */
-  open(frame) {
+  /** @param {Open} frame @param {'control'|'fixture'} [commandClass] */
+  open(frame,commandClass='fixture') {
     const open = structuredClone(frame);
     return this.#serial(async () => {
       if (!validate('request.opened', open, {epoch:this.ports.epoch}).ok) return null;
@@ -75,7 +75,7 @@ export class Ledger {
       /** @type {Entry} */
       const row = {open, ticket:this.#fresh(), time:new Date(this.ports.now()).toISOString(),
         state:'pending', decision:null, decisionId:null, source:null, result:null, effect:null, retried:false, deadline:0};
-      await this.#flush(row,'opened',{command:open.command, commandClass:'fixture',profile:'check'});
+      await this.#flush(row,'opened',{command:open.command,commandClass,profile:'check'});
       this.#lastOpenSeq.set(turn,open.seq);
       this.#entries.set(k,row);
       this.#tickets.set(row.ticket,row);

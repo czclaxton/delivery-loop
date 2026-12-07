@@ -1,0 +1,71 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {spawn,execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {safeDir} from '../src/shared/check-fixture.mjs';
+
+export function requireEvidence(condition,reason,outcome='fail') {
+  if (!condition) throw Object.assign(Error(reason),{outcome,reason});
+}
+export const same=(a,b)=>a.pid===b.pid && a.createdAt===b.createdAt;
+export async function until(read,reason,ms=300000) {
+  const until=Date.now()+ms;
+  do {
+    const value=await read();
+    if (value) return value;
+    await delay(100);
+  } while (Date.now()<until);
+  requireEvidence(false,reason,'unproven');
+}
+export async function jsonLines(file) {
+  let text;
+  try {text=await fs.readFile(file,'utf8');} catch(e) {if (e.code==='ENOENT') return []; throw e;}
+  // A concurrent append may be partial. Require a complete record delimiter.
+  return text.split('\n').slice(0,-1).filter(Boolean).map(s=>JSON.parse(s));
+}
+export async function readCaseFile(dir,name) {
+  requireEvidence(['witness.txt','environment.json'].includes(name) &&
+    !path.relative(dir,safeDir(dir)),'unsafe-case-path');
+  const file=path.join(dir,name);
+  let info;
+  try {info=await fs.lstat(file);} catch(e) {if(e.code==='ENOENT')return null; throw e;}
+  requireEvidence(info.isFile() && info.nlink===1 && info.size<=65536,'unsafe-witness');
+  return fs.readFile(file,'utf8');
+}
+export async function witness(dir,id) {
+  const data=await readCaseFile(dir,'witness.txt') ?? '';
+  return {lineCount:data ? data.split('\n').length-Number(data.endsWith('\n')):0,idMatches:data===id+'\n'};
+}
+export function observe(request) {
+  return new Promise((resolve,reject)=>{
+    const child=spawn(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./observer.ps1',import.meta.url))],
+      {stdio:['pipe','pipe','ignore'],windowsHide:true,timeout:12000});
+    let output='';
+    child.stdout.setEncoding('utf8').on('data',chunk=>output+=chunk);
+    child.once('error',reject);
+    child.once('close',code=>{
+      try {requireEvidence(code===0,'observer-unavailable','unproven'); resolve(JSON.parse(output.trim()));} catch(e) {reject(e);}
+    });
+    child.stdin.on('error',()=>{});
+    child.stdin.end(JSON.stringify(request));
+  });
+}
+export async function fuses(exe) {
+  const cli=path.join(path.dirname(process.env.npm_execpath ?? path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js')),'npx-cli.js');
+  const cliWire=execFileSync(process.execPath,[cli,'--offline','--no-install','@electron/fuses','read','--app',exe],
+    {encoding:'utf8',windowsHide:true,env:{...process.env,NO_COLOR:'1',FORCE_COLOR:'0'}});
+  const names=['RunAsNode','EnableCookieEncryption','EnableNodeOptionsEnvironmentVariable','EnableNodeCliInspectArguments',
+    'EnableEmbeddedAsarIntegrityValidation','OnlyLoadAppFromAsar','LoadBrowserProcessSpecificV8Snapshot',
+    'GrantFileProtocolExtraPrivileges','wasm_trap_handlers'];
+  const binary=await fs.readFile(exe), sentinel=Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
+  const pos=binary.indexOf(sentinel), wire=pos+sentinel.length;
+  requireEvidence(pos>=0 && binary[wire]===1 && binary[wire+1]>=9,'fuse-wire');
+  return Object.fromEntries(names.map((name,i)=>{
+    const byte=binary[wire+2+i];
+    requireEvidence(byte===48 || byte===49,'fuse-value');
+    if (i<8) requireEvidence(cliWire.includes(name+' is '+(byte===49?'Enabled':'Disabled')),'fuse-cli');
+    return [name,byte===49];
+  }));
+}
