@@ -1,0 +1,22 @@
+{
+  "name": "decision-number-claude-id",
+  "channel": "decision",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "decision",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "epoch-1",
+      "engine": "claude",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "decisionId": "decision-1",
+    "optionId": "reject_once"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

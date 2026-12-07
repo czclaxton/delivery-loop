@@ -1,0 +1,10 @@
+{
+  "name": "request.decide.reply-valid",
+  "channel": "request.decide.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "already-decided"
+  },
+  "expect": "valid"
+}

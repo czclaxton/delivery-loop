@@ -1,0 +1,16 @@
+{
+  "name": "view.note.detail-valid",
+  "channel": "view.note.detail",
+  "ctx": {},
+  "payload": {
+    "noteId": "public-1",
+    "lines": [
+      {
+        "line": 1,
+        "text": "synthetic"
+      }
+    ],
+    "finalNewline": false
+  },
+  "expect": "valid"
+}

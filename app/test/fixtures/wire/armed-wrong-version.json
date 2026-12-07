@@ -1,0 +1,14 @@
+{
+  "name": "armed-wrong-version",
+  "channel": "armed",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 2,
+    "type": "armed",
+    "epoch": "epoch-1"
+  },
+  "expect": "invalid",
+  "code": "version"
+}

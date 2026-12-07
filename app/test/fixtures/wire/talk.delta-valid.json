@@ -1,0 +1,12 @@
+{
+  "name": "talk.delta-valid",
+  "channel": "talk.delta",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "turnId": "t1",
+    "seq": 1,
+    "text": "a"
+  },
+  "expect": "valid"
+}

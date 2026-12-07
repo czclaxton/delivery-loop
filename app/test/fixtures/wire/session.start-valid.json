@@ -1,0 +1,17 @@
+{
+  "name": "session.start-valid",
+  "channel": "session.start",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "session.start",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "engine": "codex",
+    "profile": "check",
+    "caseDir": "case-1"
+  },
+  "expect": "valid"
+}

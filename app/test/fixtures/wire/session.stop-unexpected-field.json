@@ -1,0 +1,17 @@
+{
+  "name": "session.stop-unexpected-field",
+  "channel": "session.stop",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "session.stop",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "reason": "delivery-unknown",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

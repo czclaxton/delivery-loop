@@ -1,0 +1,10 @@
+{
+  "name": "note.open-valid",
+  "channel": "note.open",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "noteId": "public-1"
+  },
+  "expect": "valid"
+}

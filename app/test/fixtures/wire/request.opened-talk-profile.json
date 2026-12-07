@@ -1,0 +1,32 @@
+{
+  "name": "request.opened-talk-profile",
+  "channel": "request.opened",
+  "ctx": {
+    "epoch": "epoch-1",
+    "profile": "talk"
+  },
+  "payload": {
+    "v": 1,
+    "type": "request.opened",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "epoch-1",
+      "engine": "codex",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "itemId": "i1",
+    "kind": "command",
+    "command": "fixture",
+    "cwd": "case-1",
+    "options": [
+      "allow_once",
+      "reject_once"
+    ],
+    "seq": 2
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

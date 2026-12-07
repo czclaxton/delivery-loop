@@ -1,0 +1,10 @@
+{
+  "name": "check.run.reply-valid",
+  "channel": "check.run.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "accepted"
+  },
+  "expect": "valid"
+}

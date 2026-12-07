@@ -1,0 +1,17 @@
+{
+  "name": "turn.start-missing-witness",
+  "channel": "turn.start",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "turn.start",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "purpose": "fixture"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

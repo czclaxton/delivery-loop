@@ -1,0 +1,11 @@
+{
+  "name": "request.decide-valid",
+  "channel": "request.decide",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "ticket": "ticket-1",
+    "optionId": "allow_once"
+  },
+  "expect": "valid"
+}

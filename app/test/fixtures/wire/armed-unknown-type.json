@@ -1,0 +1,14 @@
+{
+  "name": "armed-unknown-type",
+  "channel": "armed",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "arm",
+    "epoch": "epoch-1"
+  },
+  "expect": "invalid",
+  "code": "type"
+}

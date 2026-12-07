@@ -1,0 +1,12 @@
+{
+  "name": "talk.send-unexpected-field",
+  "channel": "talk.send",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "text": "fixture",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

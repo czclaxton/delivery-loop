@@ -1,0 +1,24 @@
+{
+  "name": "decision.applied-unexpected-field",
+  "channel": "decision.applied",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "decision.applied",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "epoch-1",
+      "engine": "codex",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "decisionId": "decision-1",
+    "wrote": true,
+    "result": "deny",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

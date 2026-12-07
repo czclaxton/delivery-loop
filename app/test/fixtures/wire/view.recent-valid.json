@@ -1,0 +1,16 @@
+{
+  "name": "view.recent-valid",
+  "channel": "view.recent",
+  "ctx": {},
+  "payload": {
+    "ticket": "ticket-1",
+    "time": "2026-12-07T14:00:00.000Z",
+    "engine": "codex",
+    "decision": "allow_once",
+    "source": "you",
+    "delivery": "applied",
+    "result": "deny-recheck",
+    "effect": "empty"
+  },
+  "expect": "valid"
+}

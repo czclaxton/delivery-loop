@@ -1,0 +1,16 @@
+{
+  "name": "turn.ended-valid",
+  "channel": "turn.ended",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "turn.ended",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "status": "completed"
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "view.pending-valid",
+  "channel": "view.pending",
+  "ctx": {},
+  "payload": {
+    "ticket": "ticket-1",
+    "shortId": "short",
+    "engine": "codex",
+    "kind": "command",
+    "command": "fixture",
+    "cwd": "case-1",
+    "openedAt": "2026-12-07T14:00:00.000Z",
+    "options": [
+      "allow_once",
+      "reject_once"
+    ]
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,43 @@
+{
+  "name": "view.note.public-private-group",
+  "channel": "view.note.public",
+  "ctx": {},
+  "payload": {
+    "noteId": "public-1",
+    "name": "synthetic",
+    "group": "Private",
+    "age": 14,
+    "stale": false,
+    "lastUpdated": [],
+    "dateMismatch": false,
+    "phase": [],
+    "nextAction": [
+      {
+        "label": "Next action:",
+        "line": 1,
+        "quotes": [
+          {
+            "line": 1,
+            "text": "synthetic"
+          }
+        ]
+      }
+    ],
+    "missPreview": [],
+    "needsYou": [],
+    "openItems": [],
+    "blockers": [],
+    "whereThingsStand": [],
+    "companions": [
+      {
+        "name": "RESUME-HISTORY.md",
+        "latest": {
+          "line": 1,
+          "text": "synthetic"
+        }
+      }
+    ]
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

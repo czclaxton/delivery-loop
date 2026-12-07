@@ -1,0 +1,11 @@
+{
+  "name": "view.helper-valid",
+  "channel": "view.helper",
+  "ctx": {},
+  "payload": {
+    "status": "starting",
+    "runtime": null,
+    "nodeVersion": null
+  },
+  "expect": "valid"
+}

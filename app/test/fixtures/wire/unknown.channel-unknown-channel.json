@@ -1,0 +1,10 @@
+{
+  "name": "unknown.channel-unknown-channel",
+  "channel": "unknown.channel",
+  "ctx": {},
+  "payload": {
+    "v": 1
+  },
+  "expect": "invalid",
+  "code": "type"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "session.ended-unexpected-field",
+  "channel": "session.ended",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "session.ended",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "reason": "completed",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

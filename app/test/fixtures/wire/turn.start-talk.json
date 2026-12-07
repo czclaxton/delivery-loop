@@ -1,0 +1,17 @@
+{
+  "name": "turn.start-talk",
+  "channel": "turn.start",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "turn.start",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "purpose": "talk",
+    "text": "synthetic"
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "note.open.reply-stale",
+  "channel": "note.open.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "stale"
+  },
+  "expect": "valid"
+}

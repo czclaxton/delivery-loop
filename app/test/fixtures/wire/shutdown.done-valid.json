@@ -1,0 +1,14 @@
+{
+  "name": "shutdown.done-valid",
+  "channel": "shutdown.done",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "shutdown.done",
+    "epoch": "epoch-1",
+    "pendingCount": 0
+  },
+  "expect": "valid"
+}

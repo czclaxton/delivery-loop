@@ -1,0 +1,19 @@
+{
+  "name": "turn.start-unexpected-field",
+  "channel": "turn.start",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "turn.start",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "purpose": "fixture",
+    "witnessId": "3a12dd80-fd95-40f3-a2eb-74014cd850ee",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "effect.observed-unexpected-field",
+  "channel": "effect.observed",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "effect.observed",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "epoch-1",
+      "engine": "codex",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "itemStatus": null,
+    "witness": {
+      "lineCount": 0,
+      "idMatches": null,
+      "outputMatches": null,
+      "leakedNames": []
+    },
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

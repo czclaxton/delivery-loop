@@ -1,0 +1,12 @@
+{
+  "name": "request.decide.reply-unexpected-field",
+  "channel": "request.decide.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "already-decided",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

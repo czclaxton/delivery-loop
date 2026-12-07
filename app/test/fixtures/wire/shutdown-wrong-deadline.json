@@ -1,0 +1,15 @@
+{
+  "name": "shutdown-wrong-deadline",
+  "channel": "shutdown",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "shutdown",
+    "epoch": "epoch-1",
+    "deadlineMs": 1
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

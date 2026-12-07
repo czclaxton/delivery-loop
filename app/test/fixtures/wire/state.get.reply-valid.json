@@ -1,0 +1,112 @@
+{
+  "name": "state.get.reply-valid",
+  "channel": "state.get.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "rev": 2,
+    "helper": {
+      "status": "starting",
+      "runtime": null,
+      "nodeVersion": null
+    },
+    "engines": [
+      {
+        "name": "codex",
+        "version": null,
+        "mode": null,
+        "policy": null,
+        "sandbox": null,
+        "reviewer": null,
+        "pluginCount": null,
+        "status": "unknown"
+      }
+    ],
+    "pending": [
+      {
+        "ticket": "ticket-1",
+        "shortId": "short",
+        "engine": "codex",
+        "kind": "command",
+        "command": "fixture",
+        "cwd": "case-1",
+        "openedAt": "2026-12-07T14:00:00.000Z",
+        "options": [
+          "allow_once",
+          "reject_once"
+        ]
+      }
+    ],
+    "recent": [
+      {
+        "ticket": "ticket-1",
+        "time": "2026-12-07T14:00:00.000Z",
+        "engine": "codex",
+        "decision": "allow_once",
+        "source": "you",
+        "delivery": "applied",
+        "result": "deny-recheck",
+        "effect": "empty"
+      }
+    ],
+    "talk": {
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "synthetic",
+          "turnId": "t1"
+        }
+      ],
+      "activeTurnId": null,
+      "lastSeq": 1
+    },
+    "notes": {
+      "configured": true,
+      "rows": [
+        {
+          "name": "vault",
+          "group": "Private",
+          "age": 0
+        },
+        {
+          "noteId": "public-1",
+          "name": "synthetic",
+          "group": "Dev",
+          "age": 14,
+          "stale": false,
+          "lastUpdated": [],
+          "dateMismatch": false,
+          "phase": [],
+          "nextAction": [
+            {
+              "label": "Next action:",
+              "line": 1,
+              "quotes": [
+                {
+                  "line": 1,
+                  "text": "synthetic"
+                }
+              ]
+            }
+          ],
+          "missPreview": [],
+          "needsYou": [],
+          "openItems": [],
+          "blockers": [],
+          "whereThingsStand": [],
+          "companions": [
+            {
+              "name": "RESUME-HISTORY.md",
+              "latest": {
+                "line": 1,
+                "text": "synthetic"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "recordStatus": "ready"
+  },
+  "expect": "valid"
+}

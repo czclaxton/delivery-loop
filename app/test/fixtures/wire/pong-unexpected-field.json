@@ -1,0 +1,16 @@
+{
+  "name": "pong-unexpected-field",
+  "channel": "pong",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "pong",
+    "epoch": "epoch-1",
+    "nonce": "nonce-1",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

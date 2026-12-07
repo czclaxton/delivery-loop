@@ -1,0 +1,20 @@
+{
+  "name": "request.cancel-valid",
+  "channel": "request.cancel",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "request.cancel",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "epoch-1",
+      "engine": "codex",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "reason": "quit"
+  },
+  "expect": "valid"
+}

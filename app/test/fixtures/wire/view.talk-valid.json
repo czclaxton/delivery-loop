@@ -1,0 +1,17 @@
+{
+  "name": "view.talk-valid",
+  "channel": "view.talk",
+  "ctx": {},
+  "payload": {
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "synthetic",
+        "turnId": "t1"
+      }
+    ],
+    "activeTurnId": null,
+    "lastSeq": 1
+  },
+  "expect": "valid"
+}

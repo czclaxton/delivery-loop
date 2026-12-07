@@ -1,0 +1,12 @@
+{
+  "name": "request.decide-empty-ticket",
+  "channel": "request.decide",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "ticket": "",
+    "optionId": "allow_once"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

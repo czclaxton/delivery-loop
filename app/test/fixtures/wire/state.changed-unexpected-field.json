@@ -1,0 +1,12 @@
+{
+  "name": "state.changed-unexpected-field",
+  "channel": "state.changed",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "rev": 2,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "talk.send.reply-valid",
+  "channel": "talk.send.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "accepted"
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "notes.list-unexpected-field",
+  "channel": "notes.list",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

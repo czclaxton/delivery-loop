@@ -1,0 +1,54 @@
+{
+  "name": "notes.list.reply-valid",
+  "channel": "notes.list.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "configured": true,
+    "rows": [
+      {
+        "name": "vault",
+        "group": "Private",
+        "age": 0
+      },
+      {
+        "noteId": "public-1",
+        "name": "synthetic",
+        "group": "Dev",
+        "age": 14,
+        "stale": false,
+        "lastUpdated": [],
+        "dateMismatch": false,
+        "phase": [],
+        "nextAction": [
+          {
+            "label": "Next action:",
+            "line": 1,
+            "quotes": [
+              {
+                "line": 1,
+                "text": "synthetic"
+              }
+            ]
+          }
+        ],
+        "missPreview": [],
+        "needsYou": [],
+        "openItems": [],
+        "blockers": [],
+        "whereThingsStand": [],
+        "companions": [
+          {
+            "name": "RESUME-HISTORY.md",
+            "latest": {
+              "line": 1,
+              "text": "synthetic"
+            }
+          }
+        ]
+      }
+    ],
+    "rev": 0
+  },
+  "expect": "valid"
+}

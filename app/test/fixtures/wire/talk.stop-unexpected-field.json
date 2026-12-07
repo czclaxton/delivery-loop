@@ -1,0 +1,11 @@
+{
+  "name": "talk.stop-unexpected-field",
+  "channel": "talk.stop",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

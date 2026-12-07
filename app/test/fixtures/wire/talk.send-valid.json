@@ -1,0 +1,10 @@
+{
+  "name": "talk.send-valid",
+  "channel": "talk.send",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "text": "fixture"
+  },
+  "expect": "valid"
+}

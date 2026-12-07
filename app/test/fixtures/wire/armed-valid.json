@@ -1,0 +1,13 @@
+{
+  "name": "armed-valid",
+  "channel": "armed",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "armed",
+    "epoch": "epoch-1"
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "talk.delta-unexpected-field",
+  "channel": "talk.delta",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "turnId": "t1",
+    "seq": 1,
+    "text": "a",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "talk.send.reply-unexpected-field",
+  "channel": "talk.send.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "accepted",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

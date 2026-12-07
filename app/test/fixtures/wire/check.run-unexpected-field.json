@@ -1,0 +1,12 @@
+{
+  "name": "check.run-unexpected-field",
+  "channel": "check.run",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "engine": "codex",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

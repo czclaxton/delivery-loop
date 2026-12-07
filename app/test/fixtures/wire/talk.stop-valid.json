@@ -1,0 +1,9 @@
+{
+  "name": "talk.stop-valid",
+  "channel": "talk.stop",
+  "ctx": {},
+  "payload": {
+    "v": 1
+  },
+  "expect": "valid"
+}

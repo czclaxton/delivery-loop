@@ -1,0 +1,19 @@
+{
+  "name": "helper.talk.delta-unexpected-field",
+  "channel": "helper.talk.delta",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "talk.delta",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "seq": 1,
+    "text": "a",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

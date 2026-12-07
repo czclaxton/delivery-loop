@@ -1,0 +1,22 @@
+{
+  "name": "note.open.reply-unexpected-field",
+  "channel": "note.open.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "opened",
+    "detail": {
+      "noteId": "public-1",
+      "lines": [
+        {
+          "line": 1,
+          "text": "synthetic"
+        }
+      ],
+      "finalNewline": false
+    },
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

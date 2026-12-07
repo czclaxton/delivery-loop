@@ -1,0 +1,10 @@
+{
+  "name": "talk.stop.reply-valid",
+  "channel": "talk.stop.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "accepted"
+  },
+  "expect": "valid"
+}

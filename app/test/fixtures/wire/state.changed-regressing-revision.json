@@ -1,0 +1,13 @@
+{
+  "name": "state.changed-regressing-revision",
+  "channel": "state.changed",
+  "ctx": {
+    "lastRev": 3
+  },
+  "payload": {
+    "v": 1,
+    "rev": 2
+  },
+  "expect": "invalid",
+  "code": "order"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "session.stop-valid",
+  "channel": "session.stop",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "session.stop",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "reason": "delivery-unknown"
+  },
+  "expect": "valid"
+}

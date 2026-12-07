@@ -1,0 +1,11 @@
+{
+  "name": "note.open.reply-missing-detail",
+  "channel": "note.open.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "opened"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

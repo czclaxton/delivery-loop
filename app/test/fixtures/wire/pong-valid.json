@@ -1,0 +1,14 @@
+{
+  "name": "pong-valid",
+  "channel": "pong",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "pong",
+    "epoch": "epoch-1",
+    "nonce": "nonce-1"
+  },
+  "expect": "valid"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "note.open-unexpected-field",
+  "channel": "note.open",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "noteId": "public-1",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

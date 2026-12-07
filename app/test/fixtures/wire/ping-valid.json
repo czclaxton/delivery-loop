@@ -1,0 +1,14 @@
+{
+  "name": "ping-valid",
+  "channel": "ping",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "ping",
+    "epoch": "epoch-1",
+    "nonce": "nonce-1"
+  },
+  "expect": "valid"
+}

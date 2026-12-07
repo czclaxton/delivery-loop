@@ -1,0 +1,12 @@
+{
+  "name": "request.decide-unknown-option",
+  "channel": "request.decide",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "ticket": "ticket-1",
+    "optionId": "always"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

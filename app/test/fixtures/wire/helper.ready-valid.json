@@ -1,0 +1,24 @@
+{
+  "name": "helper.ready-valid",
+  "channel": "helper.ready",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "helper.ready",
+    "epoch": "epoch-1",
+    "runtime": "node",
+    "nodeVersion": "22.17.0",
+    "versions": {
+      "sdk": null,
+      "claude": null,
+      "codex": "1.0.0"
+    },
+    "paths": {
+      "claude": null,
+      "codex": "synthetic.exe"
+    }
+  },
+  "expect": "valid"
+}

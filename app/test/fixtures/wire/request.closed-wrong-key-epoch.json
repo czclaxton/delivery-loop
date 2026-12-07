@@ -1,0 +1,21 @@
+{
+  "name": "request.closed-wrong-key-epoch",
+  "channel": "request.closed",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "request.closed",
+    "epoch": "epoch-1",
+    "key": {
+      "epoch": "other",
+      "engine": "codex",
+      "sessionId": "session-1",
+      "requestId": 1
+    },
+    "reason": "resolved"
+  },
+  "expect": "invalid",
+  "code": "epoch"
+}

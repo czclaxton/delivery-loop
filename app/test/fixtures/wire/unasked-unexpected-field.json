@@ -1,0 +1,20 @@
+{
+  "name": "unasked-unexpected-field",
+  "channel": "unasked",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "unasked",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "turnId": "t1",
+    "itemId": "i2",
+    "class": "control",
+    "status": "completed",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

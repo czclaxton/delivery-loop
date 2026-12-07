@@ -1,0 +1,13 @@
+{
+  "name": "view.note.private-unexpected-field",
+  "channel": "view.note.private",
+  "ctx": {},
+  "payload": {
+    "name": "vault",
+    "group": "Private",
+    "age": 0,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

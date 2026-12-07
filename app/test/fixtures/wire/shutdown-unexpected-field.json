@@ -1,0 +1,16 @@
+{
+  "name": "shutdown-unexpected-field",
+  "channel": "shutdown",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "shutdown",
+    "epoch": "epoch-1",
+    "deadlineMs": 5000,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

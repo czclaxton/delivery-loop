@@ -1,0 +1,17 @@
+{
+  "name": "view.engine-unknown-status",
+  "channel": "view.engine",
+  "ctx": {},
+  "payload": {
+    "name": "codex",
+    "version": null,
+    "mode": null,
+    "policy": null,
+    "sandbox": null,
+    "reviewer": null,
+    "pluginCount": null,
+    "status": "active"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

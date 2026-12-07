@@ -1,0 +1,27 @@
+{
+  "name": "session.started-unexpected-field",
+  "channel": "session.started",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "session.started",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "sessionId": "session-1",
+    "engine": "codex",
+    "profile": "check",
+    "mode": null,
+    "policy": "on-request",
+    "sandbox": "readOnly",
+    "reviewer": "user",
+    "readiness": "ready",
+    "tools": null,
+    "plugins": null,
+    "mcpServers": null,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

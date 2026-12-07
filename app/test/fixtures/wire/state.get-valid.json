@@ -1,0 +1,9 @@
+{
+  "name": "state.get-valid",
+  "channel": "state.get",
+  "ctx": {},
+  "payload": {
+    "v": 1
+  },
+  "expect": "valid"
+}

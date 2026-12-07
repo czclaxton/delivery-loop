@@ -1,0 +1,10 @@
+{
+  "name": "state.changed-valid",
+  "channel": "state.changed",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "rev": 2
+  },
+  "expect": "valid"
+}

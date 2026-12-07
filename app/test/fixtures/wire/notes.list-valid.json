@@ -1,0 +1,9 @@
+{
+  "name": "notes.list-valid",
+  "channel": "notes.list",
+  "ctx": {},
+  "payload": {
+    "v": 1
+  },
+  "expect": "valid"
+}

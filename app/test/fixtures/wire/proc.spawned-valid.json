@@ -1,0 +1,17 @@
+{
+  "name": "proc.spawned-valid",
+  "channel": "proc.spawned",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "proc.spawned",
+    "epoch": "epoch-1",
+    "sessionRef": "s1",
+    "role": "engine",
+    "pid": 123,
+    "createdAt": "134125123456789012"
+  },
+  "expect": "valid"
+}

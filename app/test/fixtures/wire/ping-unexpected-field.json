@@ -1,0 +1,16 @@
+{
+  "name": "ping-unexpected-field",
+  "channel": "ping",
+  "ctx": {
+    "epoch": "epoch-1"
+  },
+  "payload": {
+    "v": 1,
+    "type": "ping",
+    "epoch": "epoch-1",
+    "nonce": "nonce-1",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

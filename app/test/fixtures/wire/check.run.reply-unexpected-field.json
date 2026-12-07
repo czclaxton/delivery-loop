@@ -1,0 +1,12 @@
+{
+  "name": "check.run.reply-unexpected-field",
+  "channel": "check.run.reply",
+  "ctx": {},
+  "payload": {
+    "v": 1,
+    "status": "accepted",
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

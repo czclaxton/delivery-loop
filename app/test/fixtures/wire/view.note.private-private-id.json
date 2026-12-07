@@ -1,0 +1,13 @@
+{
+  "name": "view.note.private-private-id",
+  "channel": "view.note.private",
+  "ctx": {},
+  "payload": {
+    "name": "vault",
+    "group": "Private",
+    "age": 0,
+    "noteId": "forbidden"
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

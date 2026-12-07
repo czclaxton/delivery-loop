@@ -1,0 +1,20 @@
+{
+  "name": "view.pending-impossible-date",
+  "channel": "view.pending",
+  "ctx": {},
+  "payload": {
+    "ticket": "ticket-1",
+    "shortId": "short",
+    "engine": "codex",
+    "kind": "command",
+    "command": "fixture",
+    "cwd": "case-1",
+    "openedAt": "2026-02-30T00:00:00Z",
+    "options": [
+      "allow_once",
+      "reject_once"
+    ]
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

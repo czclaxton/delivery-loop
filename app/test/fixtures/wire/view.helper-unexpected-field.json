@@ -1,0 +1,13 @@
+{
+  "name": "view.helper-unexpected-field",
+  "channel": "view.helper",
+  "ctx": {},
+  "payload": {
+    "status": "starting",
+    "runtime": null,
+    "nodeVersion": null,
+    "extra": true
+  },
+  "expect": "invalid",
+  "code": "shape"
+}

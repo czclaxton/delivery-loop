@@ -1,0 +1,16 @@
+{
+  "name": "view.engine-valid",
+  "channel": "view.engine",
+  "ctx": {},
+  "payload": {
+    "name": "codex",
+    "version": null,
+    "mode": null,
+    "policy": null,
+    "sandbox": null,
+    "reviewer": null,
+    "pluginCount": null,
+    "status": "unknown"
+  },
+  "expect": "valid"
+}
