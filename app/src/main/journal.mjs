@@ -9,7 +9,8 @@ const session = ['sessionId','sessionRef','engine','profile'];
 const request = [...session,'requestId','turnId','itemId','ticket','kind'];
 /** @type {Record<string,string[]>} */
 const fields = {
-  'session.started':session, 'session.ended':[...session,'reason'],
+  'session.started':[...session,'pluginCount'], 'session.ended':[...session,'reason'],
+  unasked:[...session,'turnId','itemId','commandClass','status'],
   opened:[...request,'commandClass','commandHash'], decided:[...request,'decisionId','source','optionId','delivery'],
   applied:[...request,'decisionId','delivery','result'], unknown:[...request,'decisionId','delivery'],
   effect:[...request,'decisionId','effect'], cancelled:[...request,'reason','source','delivery'],
@@ -20,6 +21,7 @@ const enums = {
   engine:['claude','codex'], profile:['check','talk'], kind:['Bash','command','file','permissions','other'],
   source:['you','quit','crash'], optionId:['allow_once','reject_once'], delivery:['none','pending','applied','unknown'],
   result:['allow','deny','deny-recheck'], effect:['empty','one-match','mismatch','unknown'],
+  status:['auto-declined','hook-deferred','hook-denied','shadow-warning','attempt','completed','declined','failed','completion','unknown'],
   commandClass:['fixture','control','file','permissions','other','off-fixture'],
   reason:['answered','aborted','resolved','session-ended','stopped','completed','delivery-unknown','crash','quit',
     'setup-error','engine-crash','helper-crash','unflushed','unclean-exit']
@@ -54,6 +56,7 @@ function serialize(e,time,recovered) {
   for (const [name,values] of Object.entries(enums)) {
     if (allowed.includes(name) && values.includes(e[name])) out[name] = e[name];
   }
+  if (allowed.includes('pluginCount') && Number.isSafeInteger(e.pluginCount) && e.pluginCount>=0) out.pluginCount=e.pluginCount;
   if (allowed.includes('commandHash') && typeof e.command === 'string') out.commandHash = digest(e.command);
   return out;
 }

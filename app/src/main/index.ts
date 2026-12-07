@@ -61,7 +61,9 @@ else {
       if (!win.isDestroyed() && validateWire('state.changed',frame).ok) win.webContents.send('state.changed',frame);
       menu();
     },message=>{title='Delivery Loop · '+message; if (!win.isDestroyed()) win.setTitle(title);},
-    Object.keys(settings.roots).length>0,repoOpens);
+    Object.keys(settings.roots).length>0,repoOpens,frame=>{
+      if (!win.isDestroyed() && validateWire('talk.delta',frame).ok) win.webContents.send('talk.delta',frame);
+    });
     if (qualify) Object.defineProperty(globalThis,'__dlQualify',{value:host.qualification()});
     const invoke=(channel:string,handler:(message:any)=>any)=>{
       ipcMain.handle(channel,async(e,payload,...extra)=>{
@@ -73,6 +75,8 @@ else {
       });
     };
     invoke('state.get',()=>host.snapshot());
+    invoke('talk.send',f=>({v:1,status:host.talkSend(f.text)}));
+    invoke('talk.stop',()=>({v:1,status:host.talkStop()}));
     invoke('check.run',f=>({v:1,status:host.run(f.engine)}));
     invoke('request.decide',async f=>({v:1,status:await host.decide(f.ticket,f.optionId)}));
     win.on('close',e=>{if (!quitting && host.busy()) {e.preventDefault(); win.hide();} else if (!quitting) {e.preventDefault();app.quit();}});

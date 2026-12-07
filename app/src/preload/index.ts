@@ -10,6 +10,13 @@ async function call(name:string,fields={}) {
 }
 contextBridge.exposeInMainWorld('deliveryLoop',{
   state:()=>call('state.get'),
+  talkSend:(text:string)=>call('talk.send',{text}),
+  talkStop:()=>call('talk.stop'),
+  onTalkDelta:(fn:(frame:{turnId:string,seq:number,text:string})=>void)=>{
+    const handler=(_event,frame)=>{if(validate('talk.delta',frame).ok) fn(frame);};
+    ipcRenderer.on('talk.delta',handler);
+    return ()=>ipcRenderer.removeListener('talk.delta',handler);
+  },
   runCheck:(engine:string)=>call('check.run',{engine}),
   decide:(ticket:string,optionId:string)=>call('request.decide',{ticket,optionId}),
   onChanged:(fn:(rev:number)=>void)=>{

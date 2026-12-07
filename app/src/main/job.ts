@@ -3,7 +3,7 @@ import {activeCount,decodeMembers,extendedLimits} from './job-layout.mjs';
 
 const create = api('void *CreateJobObjectW(void *security, void *name)');
 const set = api('int SetInformationJobObject(void *job, int cls, void *data, uint32_t size)');
-const query = api('int QueryInformationJobObject(void *job, int cls, void *data, uint32_t size, void *written)');
+const queryJob = api('int QueryInformationJobObject(void *job, int cls, void *data, uint32_t size, void *written)');
 const assign = api('int AssignProcessToJobObject(void *job, void *process)');
 const contains = api('int IsProcessInJob(void *process, void *job, void *result)');
 const terminate = api('int TerminateJobObject(void *job, uint32_t code)');
@@ -32,13 +32,13 @@ export class Job {
   }
   active() {
     const data = Buffer.alloc(48);
-    checked(query(this.handle,1,data,data.length,null),'QueryInformationJobObject(accounting)');
+    checked(queryJob(this.handle,1,data,data.length,null),'QueryInformationJobObject(accounting)');
     return activeCount(data);
   }
   members() {
     for (let capacity=64; capacity<=65536; capacity*=2) {
       const data = Buffer.alloc(8+capacity*8);
-      if (!query(this.handle,3,data,data.length,null)) {
+      if (!queryJob(this.handle,3,data,data.length,null)) {
         if (data.readUInt32LE(0) >= capacity) continue;
         throw Error('job-list-query');
       }

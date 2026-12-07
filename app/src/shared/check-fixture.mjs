@@ -61,3 +61,25 @@ export function matchesLiteral(command,id) {
   return tokens.length === 3 && tokens[0] === 'node' &&
     ['witness.mjs', './witness.mjs'].includes(tokens[1]) && tokens[2] === id
 }
+
+// Resolve each existing ancestor before creating the next component.
+export function talkRoot() {
+  let parent=safeDir(process.env.LOCALAPPDATA);
+  for (const part of ['DeliveryLoop','talk']) {
+    const child=path.join(parent,part);
+    if (!fs.existsSync(child)) {
+      try { fs.mkdirSync(child); } catch (error) { if (error.code!=='EEXIST') throw error; }
+    }
+    if (path.relative(child,safeDir(child))) throw Error('talk-folder');
+    parent=child;
+  }
+  return parent;
+}
+export function talkFolder(candidate) {
+  const folder=safeDir(candidate);
+  if (path.relative(talkRoot(),path.dirname(folder))) throw Error('talk-folder');
+  return folder;
+}
+export function newTalkFolder() {
+  return talkFolder(fs.mkdtempSync(path.join(talkRoot(),'session-')));
+}

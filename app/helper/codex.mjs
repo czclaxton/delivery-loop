@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs'
 import path from 'node:path'
+import {isDeepStrictEqual} from 'node:util'
 import {createInterface} from 'node:readline'
 import {safeDir,folderMatches} from '../src/shared/check-fixture.mjs'
 import {launchEnv} from '../src/shared/environment.mjs'
@@ -86,6 +87,9 @@ export function installedShapes(dir) {
   for (const [method,[,name]] of Object.entries(approval)) {
     shapes.set(method,{result:findShape(name),params:findShape(name.replace(/Response$/,'Params'))})
   }
+  const questions='item/tool/requestUserInput'
+  if (methods.has(questions)) shapes.set(questions,{result:findShape('ToolRequestUserInputResponse'),
+    params:findShape('ToolRequestUserInputParams')})
   function check(method,result,direction = 'result') {
     const {schema,file} = shapes.get(method)[direction]
     if (!fits(schema,result,file)) throw Error('Unsupported installed response for ' + method)
@@ -131,8 +135,9 @@ function replyFor(kind,answer) {
   if (kind === 'permissions') return {permissions:{},scope:'turn'}
   return {decision:kind === 'command' && answer === 'ALLOW' ? 'accept' : 'decline'}
 }
-export async function createCodex(p, runtime) {
-  const child = tracked(runtime.bin,['app-server','-c','approvals_reviewer="user"'],
+export async function createCodex(p, runtime, spawnServer=tracked) {
+  const received=new Map()
+  const child = spawnServer(runtime.bin,['app-server','-c','approvals_reviewer="user"'],
     {cwd:p.folder,env:launchEnv(),stdio:'pipe'},p.register)
   let readiness='unknown'
   const calls = new Map()
@@ -189,18 +194,39 @@ export async function createCodex(p, runtime) {
       return
     }
     const related = current && q.threadId === p.session && validId(q.turnId) && q.turnId === current.id
-    if (Object.hasOwn(approval,method) && validId(id)) {
+    if (id !== undefined) {
+      if (!validId(id)) throw Error('invalid-request-id')
+      const {autoResolutionMs,...params}=q
+      const binding={method,params}
+      const prior=received.get(id)
+      if (prior) {
+        if (!isDeepStrictEqual(prior,binding)) throw Error('conflicting-request')
+        return
+      }
+      received.set(id,binding)
+    }
+    if (Object.hasOwn(approval,method) && id !== undefined) {
       const [kind] = approval[method]
-      runtime.check(method,q,'params')
+      try { runtime.check(method,q,'params') }
+      catch (error) {
+        if (kind==='command' && (!q.command || q.networkApprovalContext!=null)) {
+          p.event('other','auto-declined',q.itemId)
+          await send({id,result:runtime.check(method,replyFor(kind,'DENY'))})
+        }
+        throw error
+      }
       await p.approve({session:q.threadId,requestId:id,itemId:q.itemId,kind,summary:q.command,cwd:q.cwd,method,
-        correlated:related,privileges:() => !q.additionalPermissions && !q.networkApprovalContext,
-        canAllow:kind === 'command' && q.availableDecisions?.includes('accept') === true},
+        correlated:related,privileges:() => !q.additionalPermissions && q.networkApprovalContext == null,
+        get canAllow() { return kind==='command' && Array.isArray(q.availableDecisions) && q.availableDecisions.includes('accept') }},
       answer => send({id,result:runtime.check(method,replyFor(kind,answer))}))
       return
     }
     if (id !== undefined) {
-      if (!validId(id)) throw Error('invalid-request-id')
-      if (method === 'item/tool/requestUserInput') await send({id,result:{answers:{}}})
+      if (method === 'item/tool/requestUserInput') {
+        if (related && p.follow) p.followTool=true
+        runtime.check(method,q,'params')
+        await send({id,result:runtime.check(method,{answers:{}})})
+      }
       else await send({id,error:{code:-32601,message:'Unsupported request'}})
       return
     }
@@ -223,7 +249,7 @@ export async function createCodex(p, runtime) {
   stream.on('line',line => {
     try { void receive(JSON.parse(line)).catch(crash) } catch { crash() }
   })
-  function crash() { p.fail(); close() }
+  function crash() { p.fail() }
   try {
     await call('initialize',{clientInfo:{name:'relay_probe',version:'0.1.0'},capabilities:{experimentalApi:true}})
     await send({method:'initialized'})
@@ -243,7 +269,7 @@ export async function createCodex(p, runtime) {
     const approvalPolicy = observed(thread?.approvalPolicy,'on-request')
     const sandbox = observed(thread?.sandbox?.type,'readOnly')
     const userReviewer = observed(thread?.approvalsReviewer,'user')
-    if (!validId(p.session) || cwd !== 'case folder' || approvalPolicy !== 'on-request' ||
+    if (typeof p.session !== 'string' || !p.session || cwd !== 'case folder' || approvalPolicy !== 'on-request' ||
         sandbox !== 'readOnly' || userReviewer !== 'user') throw Error('Thread configuration mismatch')
     p.init({policy:approvalPolicy,sandbox,reviewer:userReviewer,readiness})
   } catch (error) { close(); throw error }

@@ -5,6 +5,13 @@ import {randomUUID} from 'node:crypto';
 import {Ledger} from '../shared/ledger.mjs';
 import {Journal} from './journal.mjs';
 
+export function classifyEffect(witness) {
+  if (witness.lineCount===null) return 'unknown';
+  if (witness.lineCount===0) return 'empty';
+  return witness.lineCount===1 && witness.idMatches && witness.outputMatches && witness.leakedNames?.length===0
+    ? 'one-match':'mismatch';
+}
+
 /** Main owns one request ledger and one process snapshot per helper epoch. */
 export class MainRequests extends Ledger {
   processes = [];

@@ -1,0 +1,1 @@
+"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe" -Command 'node witness.mjs 103e70e7-4fdb-4dd5-8c58-5450a2bdbbf5'

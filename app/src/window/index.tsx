@@ -1,3 +1,4 @@
+import {RecheckCard,RecentRow} from './decision-rows';
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {HelperHost} from '../main/helper-host';
@@ -37,10 +38,9 @@ function Window() {
       <pre data-testid="command">{escapeText(c.command)}</pre><p data-testid="folder">{escapeText(c.cwd)}</p>
       {c.options.includes('allow_once') && <button data-testid="allow-once" onClick={()=>action(api.decide(c.ticket,'allow_once'))}>Allow once</button>}
       <button data-testid="deny" onClick={()=>action(api.decide(c.ticket,'reject_once'))}>Deny</button>
-    </article>)}</section><section><h2>Recent</h2>{state.recent.length===0 && <p>No requests yet.</p>}
-    {state.recent.map(r=><p key={r.ticket} data-testid={'recent-'+r.ticket}>{new Date(r.time).toLocaleTimeString()} · {r.engine} · {
-      r.result==='deny-recheck'?'Allowed by you, blocked by recheck':r.decision==='allow_once'?'Allow once':r.decision==='reject_once'?'Deny':'Waiting'
-    } · {r.source ?? '—'} · {r.delivery} · {r.effect ?? 'Awaiting effect'}</p>)}</section>
+    </article>)}
+    {state.recent.filter(r=>r.result==='deny-recheck').map(r=><RecheckCard key={r.ticket} row={r}/>)}</section><section><h2>Recent</h2>{state.recent.length===0 && <p>No requests yet.</p>}
+    {state.recent.map(r=><RecentRow key={r.ticket} row={r}/>)}</section>
     {!state.notes.configured && <p>Notes not configured</p>}
     <p role="status">{state.recordStatus==='write-error'?'Records write error':error}</p></>;
 }

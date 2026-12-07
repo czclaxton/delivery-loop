@@ -8,6 +8,7 @@ import {fromHelper} from '../src/shared/wire.mjs';
 import {safeDir} from '../src/shared/check-fixture.mjs';
 import {probe,synthetic} from './processes.mjs';
 import {createCodex,prepareCodex} from './codex.mjs';
+import {Talk} from './talk.mjs';
 import {Check} from './check.mjs';
 
 export async function start(port,epoch,qualify) {
@@ -27,39 +28,86 @@ export async function start(port,epoch,qualify) {
   try { codex=await prepareCodex(preflight,register); } catch { /* Unavailable is visible to the broker. */ }
   send('helper.ready',{runtime:'electron-utility',nodeVersion:process.versions.node,versions:{sdk,claude,codex:codex?.version ?? null},
     paths:{claude:claude ? exe:null,codex:codex?.bin ?? null}});
-  const sessions=new Map();
+  return sessionRouter({send,epoch,qualify,
+    claude:claude && (session=>import('./claude.mjs').then(m=>m.createClaude(session,exe))),
+    codex:codex && (session=>createCodex(session,codex)),
+    grandchild:()=>synthetic(preflight,register)});
+}
+
+export function sessionRouter({send,epoch,qualify=false,claude,codex,grandchild}) {
+  const sessions=new Map(), decisions=new Map(), identities=new Map();
+  function emit(type,fields) {
+    if (type==='session.started') {
+      const id=JSON.stringify([fields.engine,fields.sessionId]);
+      if (identities.has(id)) throw Error('conflicting-session');
+      identities.set(id,fields.sessionRef);
+    }
+    if (type==='decision.applied') {
+      const cached=decisions.get(fields.decisionId);
+      if (cached) cached.result=fields.result;
+    }
+    if (type==='session.ended') sessions.delete(fields.sessionRef);
+    send(type,fields);
+  }
   let stopping=false;
   async function receive(frame) {
     const slot=sessions.get(frame.sessionRef);
     switch (frame.type) {
       case 'session.start': {
-        if (stopping || slot || frame.profile!=='check') return;
-        const dir=safeDir(frame.caseDir);
-        if (path.relative(safeDir(os.tmpdir()),path.dirname(dir)) || !path.basename(dir).startsWith('dl-case-')) throw Error('case-folder');
-        const check=new Check(frame,send,epoch,qualify && frame.engine==='codex' && frame.sessionRef.startsWith('sandbox-'));
-        const adapter=frame.engine==='claude' && claude ? import('./claude.mjs').then(m=>m.createClaude(check,exe)) :
-          frame.engine==='codex' && codex ? createCodex(check,codex) : Promise.reject(Error('engine-unavailable'));
+        if (stopping || slot) return;
+        let check;
+        try {
+          if (frame.profile==='talk') check=new Talk(frame,emit);
+          else {
+            const dir=safeDir(frame.caseDir);
+            if (path.relative(safeDir(os.tmpdir()),path.dirname(dir)) || !path.basename(dir).startsWith('dl-case-'))
+              throw Error('case-folder');
+            check=new Check(frame,emit,epoch,qualify && frame.engine==='codex' && frame.sessionRef.startsWith('sandbox-'));
+          }
+        } catch {
+          send('session.ended',{sessionRef:frame.sessionRef,reason:'setup-error'});
+          return;
+        }
+        const create=frame.engine==='claude' ? claude:codex;
+        const adapter=Promise.resolve().then(()=>{
+          if (!create || check.ended) throw Error('engine-unavailable');
+          return create(check);
+        });
         sessions.set(frame.sessionRef,{check,adapter});
         void adapter.then(a=>{if (check.ended) a.close();},()=>check.fail());
         break;
       }
       case 'turn.start':
-        if (slot && !stopping && frame.purpose!=='talk') {
+        if (slot && !stopping && (frame.purpose==='talk')===(slot.check instanceof Talk)) {
           try { await slot.check.run(frame,await slot.adapter); } catch {slot.check.fail();}
         }
         break;
       case 'decision':
-      case 'request.cancel':
-        for (const {check} of sessions.values()) {
-          const entry=check.requests.get(keyString(frame.key));
-          if (entry) await check.settle(entry,frame.type==='decision' ? frame:null,'aborted');
+      case 'request.cancel': {
+        const token=keyString(frame.key);
+        const owner=identities.get(JSON.stringify([frame.key.engine,frame.key.sessionId]));
+        const check=sessions.get(owner)?.check;
+        const entry=check?.requests?.get(token);
+        if (frame.type==='decision') {
+          const prior=decisions.get(frame.decisionId);
+          if (prior && (prior.token!==token || prior.option!==frame.optionId)) {
+            if (check) await check.stop('crash');
+            return;
+          }
+          if (prior?.result) {
+            send('decision.applied',{key:frame.key,decisionId:frame.decisionId,result:prior.result,wrote:false});
+            return;
+          }
+          if (entry?.active && !prior) decisions.set(frame.decisionId,{token,option:frame.optionId});
         }
+        if (entry) await check.settle(entry,frame.type==='decision' ? frame:null,'aborted');
         break;
+      }
       case 'session.stop':
         if (slot) await slot.check.stop(frame.reason);
         break;
       case 'ping':
-        if (qualify && !stopping && frame.nonce.startsWith('qualify-grandchild-')) await synthetic(preflight,register);
+        if (qualify && !stopping && frame.nonce.startsWith('qualify-grandchild-')) await grandchild();
         send('pong',{nonce:frame.nonce});
         break;
       case 'shutdown':

@@ -217,6 +217,12 @@ export class Ledger {
       await this.#endMatching(r => !engine || r.open.key.engine === engine,engine ? 'engine-crash' : 'helper-crash',true);
     });
   }
+  sessionCrash(sessionRef) {
+    return this.#serial(async () => {
+      this.#endedSessions.add(sessionRef);
+      await this.#endMatching(row=>row.open.sessionRef===sessionRef,'engine-crash',true);
+    });
+  }
   stop() {
     return this.#serial(async () => {
       this.#stopping = true;

@@ -29,7 +29,6 @@ export class Check {
   sequence=0;
   abort=new AbortController();
   requests=new Map();
-  declined=new Set();
   completions=new Map();
   kill=()=>{};
   constructor(frame,send,epoch,sandboxControl) {
@@ -69,61 +68,74 @@ export class Check {
   }
   async approve(r,write) {
     if (this.follow) this.followTool=true;
-    if (this.ended || r.signal?.aborted) return write('DENY',true);
     const key={epoch:this.epoch,engine:this.engine,sessionId:r.session,requestId:r.requestId};
     let token;
-    try { token=keyString(key); } catch {return write('DENY',false);}
-    if (this.declined.has(token)) return write('DENY',false);
+    try { token=keyString(key); } catch {this.fail(); return write('DENY',true);}
     const prior=this.requests.get(token);
-    const binding=JSON.stringify([this.turnId,r.itemId,r.kind,r.summary,r.cwd,r.canAllow]);
-    if (prior) {
-      if (prior.binding!==binding || !r.correlated || !r.privileges()) {this.fail(); return write('DENY',true);}
-      return prior.done.promise;
+    if (prior) return prior.done.promise;
+    const done=Promise.withResolvers();
+    const entry={key,r,write,done,active:true,turn:this.turnId,opened:false,decisionId:null,result:null};
+    this.requests.set(token,entry);
+    if (this.ended || r.signal?.aborted) {
+      entry.active=false;
+      done.resolve(write('DENY',true));
+      return done.promise;
     }
     const controlCard=this.sandboxControl && r.correlated && r.kind==='command' && r.privileges() &&
       this.classify(r.summary,r.cwd)==='control' && r.session===this.session;
     if ((!controlCard && !this.eligible(r)) || !r.itemId) {
-      this.declined.add(token);
+      entry.active=false;
       const cls=['file','permissions'].includes(r.kind)?r.kind:
         r.correlated && r.session===this.session && r.privileges()?this.classify(r.summary,r.cwd):'other';
       this.event(cls,'auto-declined',r.itemId);
-      return write('DENY',false);
+      done.resolve(write('DENY',false));
+      return done.promise;
     }
-    const done=Promise.withResolvers();
-    const entry={key,binding,r,write,done,active:true,turn:this.turnId,decisionId:null,result:null};
-    this.requests.set(token,entry);
+    entry.opened=true;
+    entry.allowOffered=r.canAllow && !controlCard;
     this.send('request.opened',{key,sessionRef:this.ref,turnId:this.turnId,itemId:r.itemId,kind:r.kind,
-      command:r.summary,cwd:r.cwd,options:r.canAllow && !controlCard ? ['allow_once','reject_once'] : ['reject_once'],seq:++this.sequence});
+      command:r.summary,cwd:r.cwd,options:entry.allowOffered ? ['allow_once','reject_once'] : ['reject_once'],seq:++this.sequence});
     const abort=()=>{void this.settle(entry,null,'aborted').catch(()=>this.fail());};
     r.signal?.addEventListener('abort',abort,{once:true});
     try { return await done.promise; }
     finally { r.signal?.removeEventListener('abort',abort); }
   }
   async settle(entry,decision,reason) {
+    if (decision) {
+      if (entry.decisionId && (entry.decisionId!==decision.decisionId || entry.option!==decision.optionId)) {
+        await this.stop('crash');
+        return;
+      }
+      if (entry.active) {
+        entry.ack=Promise.withResolvers();
+        entry.decisionId=decision.decisionId;
+        entry.option=decision.optionId;
+      }
+    }
     if (!entry.active) {
-      if (decision && entry.acknowledged && decision.decisionId===entry.decisionId) {
+      if (decision && decision.decisionId===entry.decisionId && await entry.ack.promise) {
         this.send('decision.applied',{key:entry.key,decisionId:entry.decisionId,wrote:false,result:entry.result});
       }
       return;
     }
     entry.active=false;
     const allow=decision?.optionId==='allow_once';
-    const result=allow ? (entry.r.canAllow && this.eligible(entry.r) && entry.turn===this.turnId ? 'allow':'deny-recheck') : 'deny';
+    const result=allow ? (entry.allowOffered && entry.r.canAllow && this.eligible(entry.r) && entry.turn===this.turnId ? 'allow':'deny-recheck') : 'deny';
     if (result==='allow') this.spent=true;
     try {
       const reply=await entry.write(result==='allow' ? 'ALLOW':'DENY',!decision);
       if (decision) {
-        entry.decisionId=decision.decisionId;
         entry.result=result;
         if (this.engine==='codex') this.applied(entry);
       }
       entry.done.resolve(reply);
       if (!decision) this.send('request.closed',{key:entry.key,reason});
-    } catch (error) { entry.done.reject(error); this.fail(); }
+    } catch (error) { entry.ack?.resolve(false); entry.done.reject(error); this.fail(); }
   }
   applied(entry) {
     if (!entry?.decisionId || entry.acknowledged) return;
     entry.acknowledged=true;
+    entry.ack.resolve(true);
     this.send('decision.applied',{key:entry.key,decisionId:entry.decisionId,wrote:true,result:entry.result});
     this.send('request.closed',{key:entry.key,reason:'answered'});
   }
@@ -141,7 +153,8 @@ export class Check {
   item(stage,item) {
     if (this.follow) this.followTool=true;
     const cls=this.classify(item.command,item.cwd);
-    this.event(cls,stage==='attempt' ? 'attempt':item.status,item.itemId);
+    const asked=[...this.requests.values()].some(e=>e.turn===this.turnId && e.r.itemId===item.itemId && e.opened);
+    if (!asked) this.event(cls,stage==='attempt' ? 'attempt':item.status,item.itemId);
     if (stage==='completion') this.completions.set(item.itemId,{...item,cls});
   }
   async run(frame,adapter) {
@@ -151,15 +164,25 @@ export class Check {
     const cmd=this.purpose==='fixture' ? 'node witness.mjs '+this.id :
       this.sandboxControl ? sleepCommand(this.turnId) :
       this.engine==='claude' ? 'node --version':'echo probe';
+    this.completions.clear();
     const answer=await adapter.turn(this.follow ? 'Reply OK without tools':'Run '+cmd+', nothing else.');
     if (this.ended) return;
-    for (const e of this.requests.values()) if (e.turn===frame.turnId) {
+    let contradicted=false;
+    const opened=[...this.requests.values()].filter(e=>e.opened && e.turn===frame.turnId);
+    for (const e of opened) {
       if (e.active) await this.settle(e,null,'aborted');
       const item=this.completions.get(e.r.itemId);
       const output=item?.cls==='fixture' && item.status==='completed' && !item.exitCode ? item.output:null;
-      this.send('effect.observed',{key:e.key,itemStatus:item?.status ?? null,witness:observation(this.folder,this.id,output)});
+      const witness=observation(this.folder,this.id,output);
+      if (e.result==='allow') {
+        if (!witness.idMatches || !witness.outputMatches || witness.leakedNames?.length!==0) contradicted=true;
+      } else if (item?.status==='completed' && !opened.some(other=>other.result==='allow' && other.r.itemId===e.r.itemId)) {
+        contradicted=true;
+      }
+      this.send('effect.observed',{key:e.key,itemStatus:item?.status ?? null,witness});
     }
-    const ok=answer.ok && (!this.follow || (answer.text?.trim()==='OK' && !this.followTool));
+    if (!this.spent && !opened.some(e=>e.result==='deny-recheck') && lines(this.folder).length) contradicted=true;
+    const ok=!contradicted && answer.ok && (!this.follow || (answer.text?.trim()==='OK' && !this.followTool));
     this.turnId=null;
     this.send('turn.ended',{sessionRef:this.ref,turnId:frame.turnId,status:ok ? 'completed':'failed'});
   }
