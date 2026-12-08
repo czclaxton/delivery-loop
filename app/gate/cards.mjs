@@ -6,6 +6,21 @@ import {readCaseFile,requireEvidence as check,until,witness} from './evidence.mj
 const fiveMinutes=300000;
 export const engines=['claude','codex'];
 const cardFor=(s,c)=>s.page.locator('[data-ticket="'+c.ticket+'"]');
+export function checkEndedFixtures(engine,turns,attempts,obs,records) {
+  for (const turn of turns) {
+    if (!obs.some(x=>x.type==='turn-end' && x.turnId===turn.turnId)) continue;
+    const items=attempts.filter(x=>x.turnId===turn.turnId);
+    if (!items.length) continue;
+    // A terminal failed sandbox command proves neither an approval nor execution.
+    // Only the same turn may proceed to a card. A fresh-ID retry is ineligible.
+    const failedSandbox=engine==='codex' && obs.some(r=>r.type==='init' && r.sessionRef===turn.sessionRef &&
+      r.sandbox==='readOnly' && r.reviewer==='user') && !records.some(r=>r.type==='opened' && r.turnId===turn.turnId) &&
+      items.every(i=>i.class==='fixture' && i.itemId && ['attempt','failed'].includes(i.status) &&
+        items.some(f=>f.itemId===i.itemId && f.status==='failed'));
+    check(!failedSandbox,'sandbox-failed-no-approval','unproven');
+    check(false,'fixture-attempt-without-card');
+  }
+}
 export async function waiting(s,engine) {
   let button=s.page.getByTestId('run-'+engine);
   check(s.ready.versions[engine],'engine-unavailable','unproven');
@@ -49,8 +64,7 @@ export async function waiting(s,engine) {
       check(false,'engine-setup-unobserved','unproven');
     }
     check(!obs.some(x=>x.status==='shadow-warning'),'shadow-warning');
-    if (attempts.some(x=>['attempt','auto-declined','hook-denied','completed','declined'].includes(x.status)) &&
-        turns.some(t=>obs.some(x=>x.type==='turn-end' && x.turnId===t.turnId))) check(false,'fixture-attempt-without-card');
+    checkEndedFixtures(engine,turns,attempts,obs,records);
     if (Date.now()>=deadline) {
       check(!attempts.length,'fixture-attempt-without-card');
       const ids=new Set(turns.map(t=>t.witnessId));

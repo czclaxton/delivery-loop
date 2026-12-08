@@ -1,4 +1,4 @@
-import {app,BrowserWindow,ipcMain,Menu,protocol,session,Tray} from 'electron';
+import {app,BrowserWindow,dialog,ipcMain,Menu,protocol,session,Tray} from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {HelperHost} from './helper-host';
@@ -10,6 +10,8 @@ import {validateWire} from '../shared/wire.mjs';
 import {windowLifecycle} from './window-lifecycle';
 import {sweepRetained} from './recovery.mjs';
 import {importGateExit} from './gate-import.mjs';
+
+import {startupFailure,windowCheck} from './startup.mjs';
 
 const entry='app://deliveryloop/index.html';
 const qualify=process.env.DELIVERY_LOOP_QUALIFY==='1';
@@ -58,6 +60,7 @@ else {
     });
     session.defaultSession.setPermissionRequestHandler((_wc,_perm,callback)=>callback(false));
     session.defaultSession.setPermissionCheckHandler(()=>false);
+    Menu.setApplicationMenu(null);
     win=new BrowserWindow({width:900,height:700,minWidth:560,minHeight:440,title,
       autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false,
         preload:path.join(__dirname,'preload.js')}});
@@ -72,7 +75,7 @@ else {
       if (!win.isDestroyed() && !win.webContents.isCrashed() && validateWire('state.changed',frame).ok)
         win.webContents.send('state.changed',frame);
       menu();
-    },message=>{title='Delivery Loop · '+message; if (!win.isDestroyed()) win.setTitle(title);},
+    },message=>{title=message?'Delivery Loop · '+message:'Delivery Loop'; if (!win.isDestroyed()) win.setTitle(title);},
     Object.keys(settings.roots).length>0,repoOpens,frame=>{
       if (!win.isDestroyed() && !win.webContents.isCrashed() && validateWire('talk.delta',frame).ok)
         win.webContents.send('talk.delta',frame);
@@ -113,11 +116,11 @@ else {
     tray.on('click',actions.open); menu();
     // The packaged window driver attaches to the blank window before loading the
     // production entry. Window-only qualification requires no engine preflight.
-    if (process.env.DELIVERY_LOOP_WINDOW_CHECK==='1') {
+    if (windowCheck(qualify,process.env.DELIVERY_LOOP_WINDOW_CHECK)) {
       await win.loadURL('about:blank');
     } else {
       await win.loadURL(entry);
       void host.start();
     }
-  }).catch(()=>app.exit(1));
+  }).catch(error=>startupFailure(error,(title,text)=>dialog.showErrorBox(title,text),code=>app.exit(code)));
 }

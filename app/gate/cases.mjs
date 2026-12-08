@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fuses,observeOwned,requireEvidence as check,same,until} from './evidence.mjs';
+import {worst} from './report.mjs';
 import {readControl} from './packaged.mjs';
 import {answer,cancelled,engines,unchanged,waiting} from './cards.mjs';
 import {carried,kill,loss} from './loss.mjs';
@@ -157,3 +158,13 @@ export const variants={G0:['preflight'],G1:engines,G2:engines,G3:['two-rounds'],
   G5:['hold'],G6:engines,G7:['start','helper','engine','main'],G8:['talk']};
 export const execute={G0:preflight,G1:async(s,e)=>answer(s,await waiting(s,e),false),
   G2:async(s,e)=>answer(s,await waiting(s,e),true),G3:crossed,G4:duplicates,G5:hold,G6:carried,G7:loss,G8:isolation};
+
+export async function runVariants(caseName,run) {
+  const results=[];
+  for (const variant of variants[caseName]) {
+    const result=await run(variant);
+    results.push(result);
+    if (result.outcome!=='pass' && caseName!=='G7') break;
+  }
+  return worst(results);
+}

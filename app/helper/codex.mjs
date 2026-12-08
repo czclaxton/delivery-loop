@@ -252,7 +252,7 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
   })
   function crash() { p.fail() }
   try {
-    await call('initialize',{clientInfo:{name:'relay_probe',version:'0.1.0'},capabilities:{experimentalApi:true}})
+    await call('initialize',{clientInfo:{name:'delivery_loop',version:'0.1.0'},capabilities:{experimentalApi:true}})
     await send({method:'initialized'})
     const {config} = await call('config/read',{})
     const reviewer = config?.approvals_reviewer

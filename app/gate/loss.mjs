@@ -37,6 +37,17 @@ async function gone(s,pre,old) {
     await delay(100);
   }
 }
+export function replacementReady(obs,journal,oldEpoch) {
+  const end=obs.find(r=>r.type==='job-end' && r.epoch===oldEpoch);
+  if (!end) return false;
+  check(end.handleClosed && end.activeProcesses===0,'old-job-unverified');
+  const replacement=obs.slice(obs.indexOf(end)+1).find(r=>r.type==='ready' && r.epoch && r.epoch!==oldEpoch);
+  if (!replacement) return false;
+  check(journal.some(r=>r.type==='helper-crash' && r.epoch===oldEpoch) &&
+    journal.some(r=>r.type==='helper-replaced' && r.epoch===replacement.epoch && r.previousEpoch===oldEpoch),
+    'helper-replacement-unjournalled');
+  return true;
+}
 export async function kill(s,role,sessionRef,start=false) {
   const old=await s.snapshot();
   const target=old.processes.find(p=>p.role===role && (!sessionRef || p.sessionRef===sessionRef));
@@ -67,6 +78,10 @@ export async function kill(s,role,sessionRef,start=false) {
       s.fact('engine-start',{sessionRef:engine.sessionRef,turnId:turn.turnId,processes:[engine],after});
       check(!after.lineCount,'killed-witness');
     }
+  }
+  if (role==='helper') {
+    await until(async()=>replacementReady(await s.obs(),await s.journal(),old.epoch),
+      'replacement-ready-unobserved',180000);
   }
   if (role==='main') {
     await until(()=>!alive(s.app),'main-exit-unobserved',3000);

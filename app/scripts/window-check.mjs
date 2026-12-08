@@ -64,7 +64,7 @@ const setup=await run('synthetic setup',async()=>{
 if (setup) await run('packaged window',async()=>{
   launchedAt=Date.now();
   app=await _electron.launch({executablePath:exe,cwd:folder,args:['--user-data-dir='+base],
-    env:{...process.env,DELIVERY_LOOP_WINDOW_CHECK:'1',DELIVERY_LOOP_QUALIFY:'0'},timeout:30000});
+    env:{...process.env,DELIVERY_LOOP_WINDOW_CHECK:'1',DELIVERY_LOOP_QUALIFY:'1'},timeout:30000});
   const page=await app.firstWindow({timeout:30000});
   page.setDefaultTimeout(10000);
   page.on('request',request=>report.requests.push({method:request.method(),url:request.url(),type:request.resourceType()}));

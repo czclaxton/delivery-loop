@@ -108,3 +108,25 @@ for (const scenario of ['quitting','unclean','decided']) {
     assert.deepEqual(replayed,[]);
   });
 }
+
+test('unverifiable snapshot cannot authorize a partial sweep or suppress later ledger reconciliation',async()=>{
+  const {sweepRetained}=await import('../../src/main/recovery.mjs');
+  const epoch='bad',main={epoch,role:'main',pid:1,parentPid:0,createdAt:'5'};
+  const h={epoch,role:'helper',pid:2,parentPid:1,createdAt:'6'};
+  const bad={epoch,quitting:true,processes:[main,h,{...h,pid:3,parentPid:4}]};
+  let inspected=0;
+  assert.throws(()=>sweepRetained(bad,()=>{inspected++;}),/invalid-retained-root/);
+  assert.equal(inspected,0);
+  const make=epoch=>new MainRequests({base,epoch,post:assert.fail,sweep:async s=>sweepRetained(s,()=>{inspected++;})});
+  const next=make('next');
+  await fs.mkdir(path.dirname(next.file),{recursive:true});
+  await fs.writeFile(next.file,JSON.stringify(bad));
+  await next.journal.flush({epoch,type:'opened',ticket:'old'});
+  await next.recover();
+  await next.journal.flush({epoch:'next',type:'opened',ticket:'new'});
+  await make('final').recover();
+  const events=await next.journal.readAll();
+  assert.equal(inspected,0);
+  for (const ticket of ['old','new']) assert.ok(events.some(r=>r.ticket===ticket && r.reason==='unclean-exit'));
+  assert.ok(events.some(r=>r.type==='recovered' && r.reason==='unverifiable'));
+});

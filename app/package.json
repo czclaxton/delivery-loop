@@ -12,6 +12,7 @@
     "typecheck": "tsc -p .",
     "build": "vite build && node scripts/build-main.mjs",
     "package": "npm run build && node scripts/stage-helper.mjs && electron-forge package",
+    "install-local": "node scripts/install-local.mjs",
     "qualify": "npm run package && node scripts/qualify.mjs",
     "gate": "npm run package && node scripts/gate.mjs",
     "test:core": "node --test test/core/*.test.mjs",

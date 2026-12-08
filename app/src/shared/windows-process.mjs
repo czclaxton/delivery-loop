@@ -30,10 +30,12 @@ export function inspectRetained(pid,inspect) {
   if (!h) {
     const code=lastError();
     if (code===87) return;
-    throw Error('retained-process-unavailable');
+    return 'unverifiable';
   }
   try {
-    if (waitForExit(h,0)===0) return;
+    const wait=waitForExit(h,0);
+    if (wait===0) return;
+    if (wait!==258) return 'unverifiable';
     const info=Buffer.alloc(48);
     if (queryBasic(h,0,info,info.length,null)!==0) throw Error('retained-parent-unavailable');
     inspect({createdAt:createdTicks(h),parentPid:Number(info.readBigUInt64LE(40)),terminate() {

@@ -9,7 +9,7 @@ export function contractTable({str,id,int,integer,positive,bool,one,nullable,lis
   const appliedEffect = one('empty', 'one-match', 'mismatch', 'unknown');
   const keyShape = shape({epoch:id, engine, sessionId:id, requestId:union(id,integer)});
   const key = refine(keyShape, v => v.engine === 'codex' || typeof v.requestId === 'string');
-  const helper = shape({status:one('starting','ready','down'), runtime:nullable(id), nodeVersion:nullable(id)});
+  const helper = shape({status:one('starting','ready','down'), runtime:nullable(id), nodeVersion:nullable(id)}, {error:id});
   const engineView = shape({name:engine, version:nullable(id), mode:nullable(id), policy:nullable(id),
     sandbox:nullable(id), reviewer:nullable(id), pluginCount:nullable(int), status:one('unknown','ready','running','unavailable')});
   const recent = shape({ticket:id, time:timestamp, engine, decision:nullable(option), source:nullable(one('you','quit','crash')),

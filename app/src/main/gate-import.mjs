@@ -10,7 +10,7 @@ export const postExitSchema=z.strictObject({
   run:z.uuid(),case:z.enum(['G6','G7','G8']),epoch:token,
   observer:z.array(z.strictObject({seconds:count,survivors:count,inaccessible:count})).min(1),
   witnesses:z.array(z.strictObject({ticket:token,seconds:count,lineCount:count,idMatches:z.boolean()})),
-  traceMatches:count.optional(),traceUnreadable:count.optional()
+  traceMatches:count.optional(),traceUnreadable:count.optional(),traceCoveredUnreadable:count.optional()
 });
 
 // The harness only stages observations. Main owns records/v1 on verification launches.

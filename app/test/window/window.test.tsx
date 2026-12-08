@@ -95,3 +95,10 @@ test('subscribe before snapshot, recover gaps and restart, ignore duplicates and
   expect(requests).toHaveLength(0);
   stop();
 });
+
+test('helper errors appear on both tabs and disappear after recovery',()=>{
+  for (const tab of ['Chat','Notes']) {
+    expect(page(tab,{helper:{...sample.helper,error:'setup-error'}})).toContain('setup-error');
+    expect(page(tab,{helper:sample.helper})).not.toContain('setup-error');
+  }
+});

@@ -43,6 +43,7 @@ export async function talkTurn(s,prompt) {
     const chunks=globalThis.__dlGateStream=[];
     globalThis.__dlGateUnsubscribe=window.deliveryLoop.onTalkDelta(f=>chunks.push(f));
   });
+  if (s.traceNeedles && !s.traceSince) s.traceSince=new Date().toISOString();
   await s.page.getByLabel('Message Claude').fill(prompt);
   await s.page.getByRole('button',{name:'Send',exact:true}).click();
   return until(async()=>{
@@ -92,17 +93,19 @@ export async function inspectTraces(s) {
     'claude-config':[config],'talk-scratch':[talk],temp:[temp]};
   const roots=Object.values(regions).flat();
   for (const root of roots) if (await exists(root)) safeDir(root);
-  const traces=await searchTraces(roots,s.traceNeedles);
-  s.traceResult={traceMatches:traces.matchCount,traceUnreadable:traces.unreadable.length};
+  check(s.traceSince,'trace-start-unobserved','unproven');
+  const traces=await searchTraces(roots,s.traceNeedles,{since:s.traceSince});
+  await fs.writeFile(path.join(s.evidence,'trace-coverage.json'),JSON.stringify({since:s.traceSince,...traces}));
+  s.traceResult={traceMatches:traces.matchCount,traceUnreadable:traces.unreadable.length,traceCoveredUnreadable:traces.coveredUnreadable.length};
   for (const [location,dirs] of Object.entries(regions)) {
     const within=file=>dirs.some(dir=>{
       const rel=path.relative(dir,file);
       return !path.isAbsolute(rel) && rel!=='..' && !rel.startsWith('..'+path.sep);
     });
     s.fact('traces',{location,matchCount:traces.matches.filter(r=>within(r.file)).reduce((n,r)=>n+r.count,0),
-      unreadable:traces.unreadable.filter(within).length});
+      coveredUnreadable:traces.coveredUnreadable.filter(within).length,unreadable:traces.unreadable.filter(within).length});
   }
-  s.fact('traces',{matchCount:traces.matchCount,unreadable:traces.unreadable.length});
+  s.fact('traces',{matchCount:traces.matchCount,coveredUnreadable:traces.coveredUnreadable.length,unreadable:traces.unreadable.length});
   check(!traces.matchCount,'chat-trace-found');
   check(!traces.unreadable.length,'trace-coverage-incomplete','unproven');
 }

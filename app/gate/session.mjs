@@ -91,7 +91,7 @@ export class Session {
     this.lastEpoch=retained.epoch;
     await this.attempt(()=>this.outside(0));
     await this.attempt(()=>this.audit());
-    check(end,'job-end-unobserved','unproven');
+    check(end && end.epoch===retained.epoch,'job-end-unobserved','unproven');
     this.fact('quit',{epoch:retained.epoch,active:end.activeProcesses,closed:end.handleClosed,repositoryOpens:end.mainRepositoryOpens});
     check(end.mainRepositoryOpens===0,'repository-file-open');
     check(end.activeProcesses===0 && end.handleClosed && (await this.journal()).some(r=>

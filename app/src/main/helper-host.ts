@@ -38,6 +38,9 @@ export class HelperHost {
   private cancelling=new Set<string>();
   private stopping=false;
   private armed=false;
+  private restarts:number[]=[];
+  private previousEpoch:string;
+  private banner='';
   private termination:Promise<boolean>;
   private launch:Promise<void>;
   private syntheticRequest:{nonce:string,offset:number,resolve:Function,reject:Function};
@@ -45,14 +48,19 @@ export class HelperHost {
   engines:any[]=['claude','codex'].map(name=>({name,version:null,mode:null,policy:null,sandbox:null,reviewer:null,pluginCount:null,status:'unknown'}));
   rev=0;
   private notes:Awaited<ReturnType<typeof listNotes>>;
-  constructor(private base:string,private qualify:boolean,private notify:(rev:number)=>void,private showError:(msg:string)=>void,
+  constructor(private base:string,private qualify:boolean,private notify:(rev:number)=>void,private setTitleError:(msg:string)=>void,
       notesConfigured:boolean,private repoOpens:()=>number,private pushDelta:(frame:{v:1,turnId:string,seq:number,text:string})=>void=()=>{},
-      private platform?:{mainIdentity:()=>{pid:number,createdAt:string},sweep:(previous:any)=>Promise<void>}) {
+      private platform?:{mainIdentity:()=>{pid:number,createdAt:string},sweep:(previous:any)=>Promise<boolean>}) {
     this.notes={configured:notesConfigured,rows:[]};
     this.requests=this.newRequests();
   }
   private newRequests() {
     return new MainRequests({base:this.base,epoch:this.epoch,post:frame=>this.post(frame),sweep:this.platform?.sweep});
+  }
+  private showError(message:string) {
+    this.banner=message;
+    this.setTitleError(message);
+    this.changed();
   }
   private changed() { this.notify(++this.rev); }
   private engine(name:Engine) { return this.engines.find(e=>e.name===name); }
@@ -94,7 +102,7 @@ export class HelperHost {
       child.once('exit',code=>{
         if (child!==this.child) return;
         const setupError=this.helper.status==='starting' && code===2;
-        const restart=this.armed && !setupError;
+        const restart=this.armed && code!==2;
         this.armed=false;
         void this.ordered(async()=>{
           if (child!==this.child || (this.stopping && !this.requests.awaitingDelivery)) return;
@@ -107,6 +115,7 @@ export class HelperHost {
       });
       const id=this.job.assign(this.child.pid);
       this.requests.register('helper',id.pid,id.createdAt,process.pid,undefined);
+      if (this.previousEpoch) await this.requests.journal.flush({epoch:this.epoch,type:'helper-replaced',previousEpoch:this.previousEpoch});
       this.armed=true;
       this.send('armed');
       this.timer=setInterval(()=>void this.ordered(async()=>{
@@ -124,12 +133,23 @@ export class HelperHost {
   private async fail(error,restart=false) {
     if (this.helper.status==='down') return;
     this.helper.status='down';
+    const lostSessions=[...this.live.values()];
     this.armed=false;
     clearInterval(this.timer);
     this.live.clear(); this.talkSession=null; this.talk.activeTurnId=null;
     for (const e of this.engines) e.status='unavailable';
     this.changed();
-    this.showError(error instanceof Error ? error.message:'helper-error');
+    const code=error instanceof Error && ['helper-manifest-mismatch','helper-exited','helper-preflight','session-init',
+      'helper-launch','preflight','setup-error'].includes(error.message)?error.message:'helper-error';
+    this.showError(code);
+    if (restart) {
+      try {
+        await this.requests.journal.flush({type:'helper-crash',epoch:this.epoch});
+        for (const s of lostSessions) await this.requests.journal.flush({type:'session.ended',reason:'helper-crash',
+          epoch:this.epoch,sessionRef:s.ref,sessionId:s.sessionId,engine:s.engine,profile:s.purpose==='talk'?'talk':'check'});
+      }
+      catch {this.showError('record-write-error');}
+    }
     this.talkClosing=false;
     this.endedTurns.clear();
     // An unassigned helper has no access to engine work and is outside the job.
@@ -137,7 +157,12 @@ export class HelperHost {
     try {await this.requests.crash();} catch {this.showError('record-write-error');}
     this.changed();
     if (!this.stopping && await this.terminateJob() && restart && !this.stopping) {
+      const now=Date.now();
+      this.restarts=this.restarts.filter(time=>time>now-60000);
+      if (this.restarts.length>=3) return;
+      this.restarts.push(now);
       this.child=null;
+      this.previousEpoch=this.epoch;
       this.epoch=randomUUID();
       this.requests=this.newRequests();
       this.controls.clear();
@@ -149,7 +174,7 @@ export class HelperHost {
     }
   }
   snapshot() {
-    return {v:1,rev:this.rev,helper:this.helper,engines:this.engines,...this.requests.snapshot(),
+    return {v:1,rev:this.rev,helper:{...this.helper,...(this.banner && {error:this.banner})},engines:this.engines,...this.requests.snapshot(),
       talk:structuredClone(this.talk),notes:this.notes};
   }
   updateNotes(notes:typeof this.notes) {
@@ -168,6 +193,8 @@ export class HelperHost {
     if (!this.requests.journal.canAccept()) return 'write-error';
     if (this.stopping || !this.armed || this.helper.status!=='ready' || !this.engine(engine).version ||
         this.engine(engine).status==='unavailable') return 'unavailable';
+    // Only the first control check per engine and epoch is exclusive; fixture checks may run concurrently
+    // (each has its own ticket, case folder and witness).
     if (!this.controls.has(engine) && [...this.live.values()].some(s=>s.engine===engine && s.purpose==='control')) return 'busy';
     this.newSession(engine,this.controls.has(engine)?'fixture':'control');
     return 'accepted';
@@ -223,9 +250,10 @@ export class HelperHost {
         if (this.helper.status!=='starting') return;
         if (f.runtime!=='electron-utility' ||
             f.versions.sdk!=='0.3.337' || (f.versions.claude && f.versions.claude!=='2.1.337')) throw Error('preflight');
+        if (this.banner) this.showError('');
         this.helper={status:'ready',runtime:f.runtime,nodeVersion:f.nodeVersion};
         for (const e of this.engines) Object.assign(e,{version:f.versions[e.name],status:f.versions[e.name]?'ready':'unavailable'});
-        this.observe('ready',{versions:f.versions,paths:f.paths,mainRepositoryOpens:this.repoOpens(),...this.helper});
+        this.observe('ready',{epoch:this.epoch,versions:f.versions,paths:f.paths,mainRepositoryOpens:this.repoOpens(),...this.helper});
         break;
       case 'proc.spawned':
         if (f.sessionRef && !s) return;
@@ -317,9 +345,9 @@ export class HelperHost {
           this.talkSession=null;
           this.talkClosing=false;
           this.talk.activeTurnId=null;
-          if (crashed) this.showError(f.reason);
         } else this.engine(s.engine).status=[...this.live.values()].some(x=>x.engine===s.engine && x.purpose!=='talk')
           ? 'running':crashed?'unavailable':'ready';
+        if (crashed) this.showError(f.reason);
         try {await this.requests.journal.flush({...f,engine:s.engine,sessionId:s.sessionId,profile:s.purpose==='talk'?'talk':'check'});}
         finally {
           if (crashed) await this.requests.sessionCrash(s.ref);
@@ -388,7 +416,7 @@ export class HelperHost {
         if (Date.now()>=deadline) break;
         await delay(Math.min(50,deadline-Date.now()));
       }
-      try {this.observe('job-end',{activeProcesses:count,handleClosed:!this.job,mainRepositoryOpens:this.repoOpens()});}
+      try {this.observe('job-end',{epoch:this.epoch,activeProcesses:count,handleClosed:!this.job,mainRepositoryOpens:this.repoOpens()});}
       catch {this.showError('record-write-error');}
       if (!this.job) return true;
       this.showError('Quit unverified ('+(count ?? 'unknown')+' active processes)');

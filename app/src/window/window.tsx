@@ -78,7 +78,8 @@ export function WindowView({state,api,initialTab='Chat',connectionError=''}:Prop
         document.getElementById('tab-'+next)?.focus(); void select(next);
       }}>{name}</button>)}</nav>
     <NeedsYou state={state} api={api} act={act}/>
-    {state.helper.status==='down' && <p role="alert">Helper down</p>}
+    {(state.helper.status==='down' || state.helper.error) && <p role="alert" className={css.banner}>
+      {state.helper.status==='down' && 'Helper down'} {state.helper.error}</p>}
     <div role="tabpanel" aria-labelledby="tab-Chat" id="panel-Chat" hidden={tab!=='Chat'}>{tab==='Chat' && <>
       <section><h2>Chat</h2><p className={css.banner}>Talk only: no tools run in this build</p>
         {state.talk.messages.map((m,index)=><article key={m.turnId+'-'+index}><h3>{m.role==='user'?'You':'Claude'}</h3>

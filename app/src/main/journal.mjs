@@ -14,7 +14,7 @@ const fields = {
   opened:[...request,'commandClass','commandHash'], decided:[...request,'decisionId','source','optionId','delivery'],
   applied:[...request,'decisionId','delivery','result'], unknown:[...request,'decisionId','delivery'],
   effect:[...request,'decisionId','effect'], cancelled:[...request,'reason','source','delivery'],
-  recovered:[], 'quit-unverified':['activeProcesses'], 'clean-quit':['reason']
+  recovered:['reason'], 'helper-crash':[], 'helper-replaced':['previousEpoch'], 'quit-unverified':['activeProcesses'], 'clean-quit':['reason']
 };
 const types = new Set(Object.keys(fields));
 const enums = {
@@ -24,7 +24,7 @@ const enums = {
   status:['auto-declined','hook-deferred','hook-denied','shadow-warning','attempt','completed','declined','failed','completion','unknown'],
   commandClass:['fixture','control','file','permissions','other','off-fixture'],
   reason:['answered','aborted','resolved','session-ended','stopped','completed','delivery-unknown','crash','quit',
-    'setup-error','engine-crash','helper-crash','unflushed','unclean-exit']
+    'setup-error','engine-crash','helper-crash','unflushed','unclean-exit','unverifiable']
 };
 /** @param {string} s */
 const digest = s => createHash('sha256').update(s,'utf8').digest('hex');
@@ -41,7 +41,7 @@ function serialize(e,time,recovered) {
   /** @type {Event} */
   const out = {v:1,time,epoch:appId(e.epoch),type:e.type};
   const allowed = fields[e.type];
-  for (const name of ['ticket','decisionId','sessionRef','turnId']) {
+  for (const name of ['ticket','decisionId','sessionRef','turnId','previousEpoch']) {
     if (allowed.includes(name) && typeof e[name] === 'string' && e[name]) out[name] = appId(e[name]);
   }
   for (const name of ['sessionId','requestId','itemId']) {
@@ -157,7 +157,7 @@ export class Journal {
   /** @param {Event[]} events chronological, across all relevant months
    * @param {{epoch:string,quitting?:boolean}[]} [processes] retained epoch snapshots */
   async reconcile(events,processes = []) {
-    const finished = new Set(events.filter(e => e.type==='recovered' ||
+    const finished = new Set(events.filter(e => e.type==='recovered' && !e.reason ||
       e.type==='clean-quit' && e.reason!=='unflushed').map(e => e.epoch));
     const quitting = new Set(processes.filter(p => p.quitting).map(p => appId(p.epoch)));
     const epochs = new Map();

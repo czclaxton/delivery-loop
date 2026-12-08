@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {Session} from '../../gate/session.mjs';
-import {answer,waiting} from '../../gate/cards.mjs';
+import {answer,waiting,checkEndedFixtures} from '../../gate/cards.mjs';
 import {findingFor,options,saveReport,worst} from '../../gate/report.mjs';
 import {prepareTalk,releaseTalk} from '../../gate/talk.mjs';
 import {importGateExit} from '../../src/main/gate-import.mjs';
@@ -117,4 +119,77 @@ test('button evidence binds each decision to its full key and checks the same-se
     if (crossed) await assert.rejects(answer(s,c,allow),{outcome:'fail',reason:'decision-delivery'});
     else assert.equal(await answer(s,c,allow),decisionId);
   }
+});
+
+test('Codex check init with inapplicable tool counts survives report projection',()=>{
+  const row={observer:[]};
+  findingFor(row,'init',{sessionRef:randomUUID(),engine:'codex',profile:'check',reviewer:'user',sandbox:'readOnly',
+    toolCount:null,mcpCount:null,pluginCount:null});
+  assert.equal(row.observer[0].reviewer,'user');assert.equal(row.observer[0].toolCount,null);
+});
+test('G4 distinguishes a failed sandbox item, a live turn waiting for approval, and unasked completion',()=>{
+  const turn={turnId:randomUUID(),sessionRef:randomUUID()};
+  const init={type:'init',sessionRef:turn.sessionRef,sandbox:'readOnly',reviewer:'user'};
+  const end={type:'turn-end',turnId:turn.turnId};
+  const item=status=>({type:'item',class:'fixture',status,turnId:turn.turnId,itemId:'same'});
+  const classify=(items,obs)=>checkEndedFixtures('codex',[turn],items,obs,[]);
+  const failed=[item('attempt'),item('failed')];
+  classify(failed,[init]);
+  assert.throws(()=>classify(failed,[init,end]),{outcome:'unproven',reason:'sandbox-failed-no-approval'});
+  for (const items of [[item('completed')],[...failed,{...item('attempt'),itemId:'different'}]])
+    assert.throws(()=>classify(items,[init,end]),{outcome:'fail',reason:'fixture-attempt-without-card'});
+});
+
+test('trace cutoff covers only locked regular files strictly older than first send',async t=>{
+  const {searchTraces}=await import('../../scripts/chat-trace-search.mjs');
+  const dir=await temp(t),since='2026-12-07T12:00:00.000Z',old=[],recent=[];
+  for (const offset of [-1000,0,1000]) {
+    const file=path.join(dir,String(offset));
+    await fs.writeFile(file,'synthetic');
+    const when=new Date(Date.parse(since)+offset);
+    await fs.utimes(file,when,when);(offset<0?old:recent).push(file);
+  }
+  const r=await searchTraces([dir],'prompt',{since,stream:()=>{throw Error('locked');}});
+  assert.deepEqual(r.coveredUnreadable,old);assert.deepEqual(r.unreadable.sort(),recent.sort());
+  await assert.rejects(searchTraces([dir],'prompt',{since:'invalid'}));
+});
+
+test('G7 records all four independent variants and retains the most severe result',async()=>{
+  const {runVariants}=await import('../../gate/cases.mjs');
+  const seen=[];
+  const result=await runVariants('G7',async variant=>{
+    seen.push(variant);
+    return variant==='start'?{outcome:'unproven',reason:'first'}:variant==='engine'?
+      {outcome:'fail',reason:'third'}:{outcome:'pass',reason:'verified'};
+  });
+  assert.deepEqual(seen,['start','helper','engine','main']);
+  assert.deepEqual(result,{outcome:'fail',reason:'third'});
+});
+test('G7 requires zero on the retired job, the replacement ready epoch, and linked journal entries',async()=>{
+  const {replacementReady}=await import('../../gate/loss.mjs');
+  const old=randomUUID(),next=randomUUID(),rows=[{type:'ready',epoch:old}];
+  const journal=[{type:'helper-crash',epoch:old},{type:'helper-replaced',epoch:next,previousEpoch:old}];
+  assert.equal(replacementReady(rows,journal,old),false);
+  rows.push({type:'job-end',epoch:old,handleClosed:true,activeProcesses:0});
+  assert.equal(replacementReady(rows,journal,old),false);
+  rows.push({type:'ready',epoch:next});
+  assert.equal(replacementReady(rows,journal,old),true);
+  assert.throws(()=>replacementReady(rows,journal.slice(1),old),{reason:'helper-replacement-unjournalled'});
+  rows[1].activeProcesses=1;
+  assert.throws(()=>replacementReady(rows,journal,old),{reason:'old-job-unverified'});
+});
+
+test('trace CLI accepts --since anywhere and rejects an invalid cutoff',async t=>{
+  const dir=await temp(t),file=fileURLToPath(new URL('../../scripts/chat-trace-search.mjs',import.meta.url));
+  const opts={encoding:'utf8',env:{...process.env,LOCALAPPDATA:dir,CLAUDE_CONFIG_DIR:dir,TEMP:dir}};
+  const run=(...args)=>spawnSync(process.execPath,[file,...args],opts);
+  const needle=randomUUID(),cutoff=new Date().toISOString();
+  await fs.writeFile(path.join(dir,'synthetic'),needle);
+  for (const args of [['--since',cutoff,dir,needle],[dir,needle,'--since',cutoff]]) {
+    const result=run(...args);
+    assert.equal(result.status,1);
+    const row=JSON.parse(result.stdout);assert.equal(row.matchCount,1);assert.deepEqual(row.coveredUnreadable,[]);
+    assert.ok(!result.stdout.includes(needle));
+  }
+  assert.equal(run(dir,needle,'--since','nonsense').status,2);
 });

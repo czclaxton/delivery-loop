@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {validateRetained} from './recovery.mjs';
 import {Ledger} from '../shared/ledger.mjs';
 import {Journal} from './journal.mjs';
 
@@ -19,7 +20,7 @@ export class MainRequests extends Ledger {
   #recovery;
   #incomplete = false;
   #history = [];
-  constructor({base,epoch,post,now=Date.now,rng=randomUUID,journal=new Journal({base,now}),sweep=async snapshot=>{}}) {
+  constructor({base,epoch,post,now=Date.now,rng=randomUUID,journal=new Journal({base,now}),sweep=async snapshot=>false}) {
     // A later successful append may clear write-error. An omitted terminal
     // record still needs reconciliation, even if storage recovers during quit.
     super({epoch,now,rng,canAccept:() => journal.canAccept(),flush:async event => {
@@ -44,10 +45,18 @@ export class MainRequests extends Ledger {
   }
   async #recover() {
     let previous;
-    try { previous = JSON.parse(await fs.promises.readFile(this.file,'utf8')); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    let unverifiable=false;
+    try {
+      const snapshot=JSON.parse(await fs.promises.readFile(this.file,'utf8'));
+      validateRetained(snapshot);
+      previous=snapshot;
+    } catch (error) { unverifiable=error.code!=='ENOENT'; }
     await this.journal.reconcile(await this.journal.readAll(),previous ? [previous] : []);
-    if (previous) await this.sweep(previous);
+    if (previous) {
+      try {unverifiable=await this.sweep(previous);}
+      catch {unverifiable=true;}
+    }
+    if (unverifiable) await this.journal.flush({epoch:this.ports.epoch,type:'recovered',reason:'unverifiable'});
     const history = new Map();
     for (const e of await this.journal.readAll()) {
       if (e.type==='opened') history.set(e.ticket,{ticket:e.ticket,time:e.time,engine:e.engine,

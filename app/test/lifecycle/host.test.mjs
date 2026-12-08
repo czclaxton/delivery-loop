@@ -259,6 +259,9 @@ test('helper killed during engine start drops the old session and re-arms only a
   assert.notEqual(host.epoch,old);
   assert.equal(host.busy(),false);
   assert.equal(sent.filter(f=>f.type==='session.start').length,1);
+  const rows=await host.requests.journal.readAll();
+  assert.ok(rows.some(r=>r.type==='session.ended' && r.epoch===old && r.sessionRef===last('session.start').sessionRef && r.reason==='helper-crash'));
+  assert.ok(rows.some(r=>r.type==='helper-replaced' && r.epoch===host.epoch && r.previousEpoch===old));
 });
 test('a running talk hides on close, quit and relaunch leave no prompt or reply traces',async()=>{
   const prompt=randomUUID(),reply=randomUUID();

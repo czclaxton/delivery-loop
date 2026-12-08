@@ -9,7 +9,7 @@ import {requireEvidence as check} from '../gate/evidence.mjs';
 import {manifestHash} from '../gate/packaged.mjs';
 import {codes,options,worst,fault,save,saveReport} from '../gate/report.mjs';
 import {Session} from '../gate/session.mjs';
-import {variants,execute} from '../gate/cases.mjs';
+import {runVariants,execute} from '../gate/cases.mjs';
 import {inspectTalk,inspectTraces,prepareTalk,releaseTalk} from '../gate/talk.mjs';
 
 const require=createRequire(import.meta.url);
@@ -43,8 +43,7 @@ async function main() {
       check(report.exeHash===firstHash,'exe-hash-changed');
       report.manifestHash=await manifestHash(copy);
       for (const row of report.cases) {
-        let result={outcome:'pass',reason:'verified'};
-        for (const variant of variants[row.case]) {
+        const result=await runVariants(row.case,async variant=>{
           Object.assign(row,{outcome:'unproven',reason:'incomplete'});
           const session=new Session(run,row,path.join(evidence,row.case,variant));
           console.log(row.case,variant);
@@ -60,13 +59,12 @@ async function main() {
             if (session.exited && session.traceNeedles && !session.traceResult) await session.attempt(()=>inspectTraces(session));
           }
           // Persist all findings before releasing any owned fixture.
-          result=worst(session.errors);
-          if (result.outcome!=='pass') Object.assign(row,{outcome:result.outcome,reason:result.reason});
+          const interim=worst(session.errors);
+          Object.assign(row,interim);
           await saveReport(file,report);
           if (session.scratch && session.exited) await session.attempt(()=>releaseTalk(session));
-          result=worst(session.errors);
-          if (result.outcome!=='pass') break;
-        }
+          return worst(session.errors);
+        });
         Object.assign(row,{outcome:result.outcome,reason:result.reason});
         console.log(row.case,row.outcome,row.reason);
         await saveReport(file,report);

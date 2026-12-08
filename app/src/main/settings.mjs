@@ -40,10 +40,18 @@ async function replace(file,settings) {
   return settings;
 }
 
-/** Create the installation identity exactly once, on first use. @param {string} base */
-export function readSettings(base) {
+/** @param {string} base @param {{initializeMissingIdentity?:boolean}} options */
+export function readSettings(base,{initializeMissingIdentity=false}={}) {
   return serial(base,async file => {
-    try { return checked(JSON.parse(await fs.readFile(file,'utf8'))); }
+    try {
+      const data=JSON.parse(await fs.readFile(file,'utf8'));
+      // Only the installer can complete a partial identity, in its final atomic write.
+      if (initializeMissingIdentity && data && typeof data==='object' && !Array.isArray(data)) {
+        if (!Object.hasOwn(data,'v')) data.v=1;
+        if (!Object.hasOwn(data,'secret')) data.secret=randomBytes(32).toString('hex');
+      }
+      return checked(data);
+    }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     return replace(file,checked({v:1,secret:randomBytes(32).toString('hex')}));
   });

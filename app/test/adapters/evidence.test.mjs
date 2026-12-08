@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {replay,temp,until,event} from './replay.mjs';
 import {classifyEffect} from '../../src/main/main-requests.mjs';
-import {installedShapes,executable} from '../../helper/codex.mjs';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import {createCodex,installedShapes,executable} from '../../helper/codex.mjs';
 
 test('C0 records the deferred Bash denial and asked or unasked Codex controls separately from cards',async t=>{
   for (const scenario of ['claude','codex-asked','codex-unasked']) {
@@ -26,6 +28,7 @@ test('C0 records the deferred Bash denial and asked or unasked Codex controls se
         assert.deepEqual(s.rpc.writes.at(-1),{id:10,result:{decision:'decline'}});
       } else s.codex('started');
       s.codex('completed',{status:scenario==='codex-asked'?'declined':'completed'});
+      assert.equal(s.rpc.writes.find(m=>m.method==='initialize').params.clientInfo.name,'delivery_loop');
       assert.deepEqual(s.rpc.writes.filter(m=>m.method).map(m=>m.method),
         ['initialize','initialized','config/read','windowsSandbox/readiness','thread/start','turn/start']);
     }
@@ -145,4 +148,17 @@ test('engine exit during the delivered deny follow-up ends the session with empt
   assert.equal((await until(()=>s.events('session.ended')[0])).reason,'crash');
   assert.deepEqual(s.lines(),[]);
   assert.equal(s.events('turn.ended').filter(f=>f.turnId===s.turnId && f.status==='completed').length,0);
+});
+
+test('synthetic app-server sees the shipped client name on initialization',async()=>{
+  const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),kill(){}});
+  let first;
+  child.stdin.once('data',line=>{
+    first=JSON.parse(line);
+    child.stdout.write(JSON.stringify({id:first.id,error:{code:1}})+'\n');
+  });
+  await assert.rejects(createCodex({folder:'synthetic',abort:new AbortController(),fail:assert.fail},
+    {bin:'synthetic'},()=>child),/RPC error/);
+  assert.equal(first.method,'initialize');
+  assert.equal(first.params.clientInfo.name,'delivery_loop');
 });
