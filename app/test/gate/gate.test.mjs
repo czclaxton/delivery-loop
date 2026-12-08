@@ -151,6 +151,9 @@ test('trace cutoff covers only locked regular files strictly older than first se
   }
   const r=await searchTraces([dir],'prompt',{since,stream:()=>{throw Error('locked');}});
   assert.deepEqual(r.coveredUnreadable,old);assert.deepEqual(r.unreadable.sort(),recent.sort());
+  assert.deepEqual(r.classes.oldRegularFile,{count:1,paths:old});
+  assert.equal(r.classes.unreadableRegularFile.count,2);
+  assert.deepEqual(r.classes.unreadableRegularFile.paths.sort(),recent);
   await assert.rejects(searchTraces([dir],'prompt',{since:'invalid'}));
 });
 
