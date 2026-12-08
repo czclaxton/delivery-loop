@@ -26,16 +26,10 @@
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-
-const CLAUDE_DIR = path.join(os.homedir(), '.claude');
-const PLUGINS_DIR = path.join(CLAUDE_DIR, 'plugins');
-const CACHE_ROOT = path.join(PLUGINS_DIR, 'cache');
-const MARKETPLACES_ROOT = path.join(PLUGINS_DIR, 'marketplaces');
-const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
-const CHECK_CACHE = path.join(CLAUDE_DIR, 'dloop-version-check.json');
+const paths = require('../scripts/lib/paths');
+const { pluginRoot } = require('../scripts/lib/state');
 
 const PLUGIN_NAME = 'dloop';
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -66,9 +60,7 @@ function compareVersions(a, b) {
  * CLAUDE_PLUGIN_ROOT rather than inferred from the directory name — the
  * directory name is a convention, the manifest is the fact.
  */
-function runningVersion() {
-  const root = process.env.CLAUDE_PLUGIN_ROOT;
-  if (!root) return null;
+function runningVersion(root) {
   const manifest = readJson(path.join(root, '.claude-plugin', 'plugin.json'));
   return manifest && manifest.version ? String(manifest.version) : null;
 }
@@ -78,17 +70,18 @@ function runningVersion() {
  * The marketplace name is discovered rather than assumed, because a user may
  * have added this plugin under a marketplace name of their own choosing.
  */
-function findInstalled() {
+function findInstalled(config) {
+  const cacheRoot = paths.configPath(config, 'plugins', 'cache');
   let marketplaces;
   try {
-    marketplaces = fs.readdirSync(CACHE_ROOT, { withFileTypes: true });
+    marketplaces = fs.readdirSync(cacheRoot, { withFileTypes: true });
   } catch {
     return null;
   }
 
   for (const entry of marketplaces) {
     if (!entry.isDirectory()) continue;
-    const pluginDir = path.join(CACHE_ROOT, entry.name, PLUGIN_NAME);
+    const pluginDir = path.join(cacheRoot, entry.name, PLUGIN_NAME);
     let versions;
     try {
       versions = fs.readdirSync(pluginDir, { withFileTypes: true })
@@ -110,8 +103,8 @@ function findInstalled() {
 }
 
 /** The marketplace's source record from settings, or null if it isn't declared there. */
-function marketplaceSource(name) {
-  const settings = readJson(SETTINGS);
+function marketplaceSource(config, name) {
+  const settings = readJson(paths.configPath(config, 'settings.json'));
   const known = settings && settings.extraKnownMarketplaces;
   const entry = known && known[name];
   return entry && entry.source ? entry.source : null;
@@ -125,7 +118,7 @@ function marketplaceSource(name) {
  * this returns whatever a previous background check cached, and schedules a
  * refresh when that cache is stale.
  */
-function availableFrom(source, marketplace) {
+function availableFrom(config, source, marketplace) {
   if (!source) return { kind: 'unknown' };
 
   if (source.source === 'directory' && source.path) {
@@ -138,15 +131,15 @@ function availableFrom(source, marketplace) {
 
   // Git-backed marketplaces are local clones. Comparing the clone's tip against
   // the server's tip needs the network, so it happens out of band.
-  const clone = path.join(MARKETPLACES_ROOT, marketplace);
+  const clone = paths.configPath(config, 'plugins', 'marketplaces', marketplace);
   if (!fs.existsSync(path.join(clone, '.git'))) return { kind: 'unknown' };
 
-  const cache = readJson(CHECK_CACHE) || {};
+  const cache = readJson(paths.configPath(config, 'dloop-version-check.json')) || {};
   const record = cache[marketplace];
   const age = record && record.checkedAt ? Date.now() - Date.parse(record.checkedAt) : Infinity;
 
   if (!Number.isFinite(age) || age > STALE_AFTER_MS) {
-    scheduleRefresh(marketplace, clone);
+    scheduleRefresh(config, marketplace, clone);
   }
 
   if (record && record.behind === true) return { kind: 'behind' };
@@ -159,13 +152,15 @@ function availableFrom(source, marketplace) {
  * Detached with no stdio, and unref'd, so the hook exits immediately no matter
  * how long the git call takes or whether it hangs.
  */
-function scheduleRefresh(marketplace, clone) {
+function scheduleRefresh(config, marketplace, clone) {
   try {
     const child = spawn(
       process.execPath,
       [path.join(__dirname, 'version-check.js'), '--refresh', marketplace, clone],
-      { detached: true, stdio: 'ignore' }
+      { detached: true, stdio: 'ignore', windowsHide: true,
+        env: { ...process.env, CLAUDE_CONFIG_DIR: config } }
     );
+    child.on('error', () => {});
     child.unref();
   } catch {
     // Best-effort. A failed refresh means one more session without the notice.
@@ -184,11 +179,12 @@ function scheduleRefresh(marketplace, clone) {
  * claim is the one that can be made honestly and cheaply.
  */
 function refresh(marketplace, clone) {
+  const checkCache = paths.configPath(paths.configDir(), 'dloop-version-check.json');
   const finish = (behind) => {
-    const cache = readJson(CHECK_CACHE) || {};
+    const cache = readJson(checkCache) || {};
     cache[marketplace] = { checkedAt: new Date().toISOString(), behind };
     try {
-      fs.writeFileSync(CHECK_CACHE, JSON.stringify(cache, null, 2) + '\n');
+      fs.writeFileSync(checkCache, JSON.stringify(cache, null, 2) + '\n');
     } catch {
       // Best-effort.
     }
@@ -221,9 +217,9 @@ function refresh(marketplace, clone) {
  * Silence is the common case and the correct one — a notice on every start
  * stops being read.
  */
-function versionNotice() {
-  const running = runningVersion();
-  const installed = findInstalled();
+function versionNotice(config = paths.configDir(), root = process.env.CLAUDE_PLUGIN_ROOT || pluginRoot) {
+  const running = runningVersion(root);
+  const installed = findInstalled(config);
   if (!installed) return null;
 
   // Highest priority: the update already happened and only a restart is missing.
@@ -236,8 +232,8 @@ function versionNotice() {
     );
   }
 
-  const source = marketplaceSource(installed.marketplace);
-  const available = availableFrom(source, installed.marketplace);
+  const source = marketplaceSource(config, installed.marketplace);
+  const available = availableFrom(config, source, installed.marketplace);
 
   if (available.kind === 'version' && compareVersions(installed.newest, available.version) < 0) {
     return (

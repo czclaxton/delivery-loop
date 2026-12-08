@@ -6,7 +6,8 @@ Give the user a proper "catch me up" for this project, beyond whatever context t
 hook already injected automatically. Do the following:
 
 1. If `RESUME-PROMPT.md` exists at the project root, read it in full.
-2. Establish what's actually true right now from git — but keep two kinds of state separate,
+2. Run the dloop helper from the session-start message with `git-facts` in the project.
+   Establish what's actually true right now from git — but keep two kinds of state separate,
    because they do not have the same source of truth.
 
    **Local state** — working tree, staged changes, current branch, what commits exist locally.

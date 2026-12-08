@@ -1,5 +1,6 @@
 ---
 name: pr-format
+disable-model-invocation: true
 description: The canonical PR body format for this project — a one-line decision, a TL;DR of at most three sentences, and six short bullets including how it was built. Everything else collapsed. USE WHEN writing or revising a pull request body, running `gh pr create`, opening a PR for a lessons entry or a research note, or deciding how much detail a PR description needs.
 ---
 

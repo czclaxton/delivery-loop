@@ -4,10 +4,10 @@
 // No dependencies, prompts, scan overrides, or raw Git/error output. Exit codes and
 // status text are stable; only filenames, line numbers, and counts are variable.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { TextDecoder } = require('util');
+const paths = require('./lib/paths');
+const { decode } = require('./lib/state');
 
 const STOPS = {
   config: [2, 'STOP: invalid or unreadable testing config'],
@@ -36,14 +36,6 @@ function status(text) { process.stdout.write(`${text}\n`); }
 function fileStatus(text, file, lines = []) {
   status(`${text}: ${JSON.stringify(file)}${lines.length ? ` lines ${lines.join(',')}` : ''}`);
 }
-function decode(bytes) {
-  let encoding = 'utf-8';
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le';
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'utf-16be';
-  const text = new TextDecoder(encoding, { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
-  if (text.includes('\0')) throw new Error('encoding');
-  return text;
-}
 function readTerms(file) {
   let bytes;
   try { bytes = fs.readFileSync(file); }
@@ -66,15 +58,22 @@ const SECRETS = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@\[\]]+:[^\s@/\[\]]+@/i,
   /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i,
 ];
-function scan(text, terms = []) {
+function scan(text, terms = [], config) {
   const hits = [];
+  const normalizePath = value => value.replace(/\\+/g, '/');
+  const caseFold = /^[a-z]:[\\/]|^\\\\/i.test(config || '')
+    ? value => value.toLowerCase() : value => value;
+  const configPrefix = config && caseFold(normalizePath(config).replace(/\/$/, ''));
+  const configPattern = configPrefix &&
+    new RegExp(`(?:^|[\\s("'\`=])${configPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[/\\s<>"'\`),])`);
   text.split(/\r\n|\n|\r/).forEach((line, index) => {
     // Slash commands have one segment. Only this documented Claude config prefix
     // is exempt; a secret/email/term in that prefix is still scanned below.
-    const paths = line.replace(/~\/\.claude\/[^\s<>"'`)]*/g, '[claude-config]');
-    const hasPath = /(?:^|[\s("'`=])(?:~\/|\/(?!\/))[a-z0-9_.~-]+\/[^\s<>"'`/)]+/i.test(paths)
-      || /\b[a-z]:[\\/][^\s<>"'`\\/]+[\\/][^\s<>"'`\\/]+/i.test(paths)
-      || /\\\\[^\s\\]+\\[^\s\\]+/.test(paths);
+    const anonymized = line.replace(/~\/\.claude\/[^\s<>"'`)]*/g, '[claude-config]');
+    const configPath = configPattern && configPattern.test(caseFold(normalizePath(line)));
+    const hasPath = configPath || /(?:^|[\s("'`=])(?:~\/|\/(?!\/))[a-z0-9_.~-]+\/[^\s<>"'`/)]+/i.test(anonymized)
+      || /\b[a-z]:[\\/][^\s<>"'`\\/]+[\\/][^\s<>"'`\\/]+/i.test(anonymized)
+      || /\\\\[^\s\\]+\\[^\s\\]+/.test(anonymized);
     const emails = line.match(/\b[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/gi) || [];
     const hasEmail = emails.some(email => /[a-z]/i.test(email.slice(email.lastIndexOf('.') + 1)));
     if (terms.some(term => line.toLowerCase().includes(term)) || hasPath || hasEmail
@@ -85,7 +84,7 @@ function scan(text, terms = []) {
 
 // Structural validation only: the session still judges receipt quality and truth.
 // Accept the command's flat YAML fields and indented block scalars, without a YAML dependency.
-function recordCount(text, file) {
+function recordCount(text, file, { allowLegacy = true } = {}) {
   text = text.replace(/\r\n|\r/g, '\n');
   const timestamp = path.posix.basename(file, '.md');
   if (!/^\d{8}-\d{6}$/.test(timestamp)) return 0;
@@ -107,6 +106,7 @@ function recordCount(text, file) {
     }
     const value = key => (fields.get(key) || '').replace(/^(["'])(.*)\1$/s, '$2');
     if (value('id') !== `L-${timestamp}-${i + 1}` || value('date') !== date) return 0;
+    if ((!allowLegacy || fields.has('plugin_version')) && !/^\d+\.\d+\.\d+$/.test(value('plugin_version'))) return 0;
     const kind = value('kind');
     if (!['new', 'occurrence'].includes(kind)) return 0;
     const required = kind === 'new'
@@ -118,8 +118,19 @@ function recordCount(text, file) {
   return blocks.length;
 }
 
-function run() {
-  const config = path.join(os.homedir(), '.claude', 'dloop-testing.md');
+function run(args) {
+  let configDir = paths.configDir();
+  let newRecord;
+  if (args[0] === '--config-dir') {
+    if (!paths.absolutePath(args[1])) stop('config');
+    configDir = args[1];
+    args = args.slice(2);
+  }
+  if (args.length) {
+    if (args[0] !== '--new-record' || args.length !== 2 || !/^\d{8}-\d{6}\.md$/.test(args[1])) stop('format');
+    newRecord = args[1];
+  }
+  const config = paths.testingPointer(configDir);
   if (!fs.existsSync(config)) { status('OK: testing mode off'); return; }
   let notes;
   try {
@@ -146,6 +157,15 @@ function run() {
   root = must(['rev-parse', '--show-toplevel'], 'repo');
   const prefix = path.relative(root, records).split(path.sep).join('/');
   if (prefix === '..' || prefix.startsWith('../') || path.isAbsolute(prefix)) stop('repo');
+  const versionRequired = path.join(paths.stateDir(configDir), 'lesson-versions', paths.projectKey(records));
+  if (newRecord) {
+    try {
+      fs.mkdirSync(versionRequired, { recursive: true });
+      fs.writeFileSync(path.join(versionRequired, newRecord), '', { flag: 'a' });
+    } catch {
+      stop('config');
+    }
+  }
   const branchAtStart = must(['symbolic-ref', '--quiet', '--short', 'HEAD'], 'branch');
   // A record left staged by an earlier failed commit is not "others": unstage it so it is found again.
   const stagedNew = must(['diff', '--cached', '--name-only', '--diff-filter=A', '-z', '--', `${prefix}/`])
@@ -180,9 +200,12 @@ function run() {
     let text;
     try { text = decode(bytes); }
     catch (_) { fileStatus('SCAN FAILED', file); return 'scan'; }
-    const hits = scan(text, terms);
+    const hits = scan(text, terms, configDir);
     if (hits.length) { fileStatus('SCAN HIT', file, hits); return 'hit'; }
-    const count = recordCount(text, file);
+    // Remember the new file for retries. Pre-upgrade pending files and queued
+    // commits have no version to backfill.
+    const allowLegacy = !fs.existsSync(path.join(versionRequired, path.posix.basename(file)));
+    const count = recordCount(text, file, { allowLegacy });
     if (!count) { fileStatus('INVALID RECORD', file); return 'format'; }
     return count;
   }
@@ -315,7 +338,7 @@ function run() {
 }
 
 if (require.main === module) {
-  try { run(); }
+  try { run(process.argv.slice(2)); }
   catch (error) {
     const [code, message] = STOPS[error instanceof Stop ? error.reason : 'git'];
     status(message);

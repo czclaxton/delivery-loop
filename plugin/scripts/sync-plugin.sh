@@ -8,17 +8,20 @@ set -uo pipefail
 
 PLUGIN="dloop"
 QUALIFIED="${PLUGIN}@${PLUGIN}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)" || exit 2
 read_installed() {
-  python -c "
-import json,os,sys
-p=os.path.expanduser('~/.claude/plugins/installed_plugins.json')
-try:
-    d=json.load(open(p,encoding='utf-8'))
-    e=d['plugins']['$QUALIFIED'][0]
-    print(e.get('version','?'), e.get('gitCommitSha','?')[:7])
-except Exception:
-    print('none none')
-"
+  node - "$SCRIPT_DIR" "$QUALIFIED" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const paths = require(path.resolve(process.argv[2], 'lib/paths'));
+try {
+  const file = paths.configPath(paths.configDir(), 'plugins', 'installed_plugins.json');
+  const entry = JSON.parse(fs.readFileSync(file, 'utf8')).plugins[process.argv[3]][0];
+  console.log(entry.version || '?', (entry.gitCommitSha || '?').slice(0, 7));
+} catch {
+  console.log('none none');
+}
+NODE
 }
 
 before=$(read_installed)
@@ -44,17 +47,24 @@ if [ "$before" = "$after" ]; then
 fi
 
 ver=$(echo "$after" | cut -d' ' -f1)
-cache=$(python -c "import os;print(os.path.expanduser(r'~/.claude/plugins/cache/$PLUGIN/$PLUGIN/$ver'))")
 echo
-if [ -d "$cache" ]; then
-  echo "RESULT: updated to $after"
-  echo "        cache dir present: $cache"
-  echo "        agents present   : $(ls "$cache/agents" 2>/dev/null | wc -l) file(s)"
-else
-  echo "RESULT: version record says $ver but its cache directory is MISSING."
-  echo "        Do not trust this install. Expected: $cache"
-  exit 1
-fi
+node - "$SCRIPT_DIR" "$PLUGIN" "$ver" "$after" <<'NODE' || exit 1
+const fs = require('node:fs');
+const path = require('node:path');
+const [directory, plugin, version, installed] = process.argv.slice(2);
+const paths = require(path.resolve(directory, 'lib/paths'));
+const cache = paths.configPath(paths.configDir(), 'plugins', 'cache', plugin, plugin, version);
+if (fs.statSync(cache, { throwIfNoEntry: false })?.isDirectory()) {
+  const agents = path.join(cache, 'agents');
+  console.log('RESULT: updated to ' + installed);
+  console.log('        cache dir present: ' + cache);
+  console.log('        agents present   : ' + (fs.existsSync(agents) ? fs.readdirSync(agents).length : 0) + ' file(s)');
+} else {
+  console.log('RESULT: version record says ' + version + ' but its cache directory is MISSING.');
+  console.log('        Do not trust this install. Expected: ' + cache);
+  process.exitCode = 1;
+}
+NODE
 
 echo
 echo "Restart your sessions to pick it up — a running session keeps the copy it started with."

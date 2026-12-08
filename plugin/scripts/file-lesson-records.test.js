@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { decode, readTerms, scan, recordCount, STOPS } = require('./file-lesson-records');
@@ -34,11 +35,14 @@ Require a test count before reporting a pass.
 }
 
 function fixture(t, { nested = true, log = false } = {}) {
-  const temp = fs.mkdtempSync(path.join(__dirname, '.lesson-record-tests-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dloop-lesson-test-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const home = path.join(temp, 'home');
-  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  const env = { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1',
+  const config = path.join(temp, 'alternate-profile');
+  fs.mkdirSync(home);
+  fs.mkdirSync(config);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: config,
+    XDG_CONFIG_HOME: home, APPDATA: home, LOCALAPPDATA: home, GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: path.join(temp, 'global.gitconfig'), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
   fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '');
   const local = path.join(temp, 'notes');
@@ -69,7 +73,7 @@ function fixture(t, { nested = true, log = false } = {}) {
   const notes = nested ? path.join(local, 'nested', 'notes') : local;
   const records = path.join(notes, 'records');
   fs.mkdirSync(records, { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'dloop-testing.md'), `${path.join(notes, 'lessons.md')}\n`);
+  fs.writeFileSync(path.join(config, 'dloop-testing.md'), `${path.join(notes, 'lessons.md')}\n`);
   show('$ # Config first line is [scratch]/notes/nested/notes/lessons.md; no lessons.md is needed.');
   const prefix = path.relative(local, records).split(path.sep).join('/');
   function write(stamp = '20261114-120000', receipt) {
@@ -79,9 +83,9 @@ function fixture(t, { nested = true, log = false } = {}) {
     show(`$ # Write CRLF record ${file} with fixture receipt ${JSON.stringify(receipt || 'empty check output')}`);
     return file;
   }
-  function run(expected) {
+  function run(expected, ...args) {
     show(`$ node ${JSON.stringify(script)}`);
-    const result = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [script, ...args], { env, encoding: 'utf8' });
     show(result.stdout.trim());
     show(`exit ${result.status}`);
     assert.equal(result.stderr, '', 'the script must not leak Git output or input data');
@@ -98,7 +102,7 @@ function fixture(t, { nested = true, log = false } = {}) {
     git(local, 'add', '--', file);
     git(local, 'commit', '--only', '-m', `Lesson records ${stamp} (1)`, '--', file);
   }
-  return { temp, env, home, local, remote, records, prefix, git, write, run, second, commit, show };
+  return { temp, env, config, local, remote, records, prefix, git, write, run, second, commit, show };
 }
 
 test('scanner accepts slash commands, Claude config paths, versions, and placeholders', () => {
@@ -118,10 +122,13 @@ test('scanner flags literal terms, two-segment paths, emails, UUIDs, and secrets
     assert.deepEqual(scan(`clean\n${hit}`, ['private']), [2], hit);
   }
   assert.deepEqual(scan('a+b\naxb', ['a+b']), [1]);
+  assert.deepEqual(scan('Active profile: /scratch', [], '/scratch'), [1]);
+  assert.deepEqual(scan('Active profile: /scratch/dloop-testing.md', [], '/scratch'), [1]);
+  assert.deepEqual(scan('Config: C:\\One Profile\\settings.json', [], 'C:/one profile'), [1]);
 });
 
 test('term decoding handles BOM/CRLF, UTF-16 LE/BE, and fails closed', t => {
-  const temp = fs.mkdtempSync(path.join(__dirname, '.lesson-record-tests-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dloop-lesson-test-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const file = path.join(temp, '.scan-terms');
   for (const bytes of [Buffer.from('\uFEFF Private \r\n Client \r\n'),
@@ -144,6 +151,30 @@ test('record structure requires matching IDs, date, and a nonempty receipt', () 
   assert.equal(recordCount(record(), 'records/20261114-120000.md'), 1);
   assert.equal(recordCount(record().replace('receipt: |\n  Command: check-runner\n  Output: 0 tests collected; exit 0.', 'receipt: |'), 'records/20261114-120000.md'), 0);
   assert.equal(recordCount(record(), 'records/20261114-120001.md'), 0);
+});
+
+test('new records require a valid plugin version while legacy records still count', () => {
+  const file = 'records/20261114-120000.md';
+  const legacy = record();
+  const current = legacy.replace('kind: new', 'kind: new\nplugin_version: 0.2.0');
+  assert.equal(recordCount(legacy, file), 1);
+  assert.equal(recordCount(legacy, file, { allowLegacy: false }), 0);
+  assert.equal(recordCount(current, file, { allowLegacy: false }), 1);
+  assert.equal(recordCount(current.replace('0.2.0', 'unknown'), file), 0);
+});
+
+test('filing checks the version of the new record and still files legacy pending records', t => {
+  const f = fixture(t);
+  const legacy = f.write();
+  const current = f.write('20261114-120001');
+  const basename = path.basename(current);
+  const stopped = f.run(STOPS.format[0], '--config-dir', f.config, '--new-record', basename);
+  assert.ok(stopped.includes(`INVALID RECORD: ${JSON.stringify(current)}`));
+  assert.ok(stopped.includes(`OK: record committed: ${JSON.stringify(legacy)}`));
+  assert.match(f.run(STOPS.format[0]), /INVALID RECORD/);
+  const file = path.join(f.local, current);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('kind: new\r\n', 'kind: new\r\nplugin_version: 0.2.0\r\n'));
+  assert.match(f.run(0), /OK: records pushed/);
 });
 
 test('CRLF clean record commits and pushes while preserving unrelated staged work', t => {
@@ -327,11 +358,18 @@ test('session-start advertises the absolute script path only in testing mode', t
   const hook = path.join(__dirname, '..', 'hooks', 'session-start.js');
   const pluginRoot = path.resolve(__dirname, '..');
   const env = { ...f.env, CLAUDE_PLUGIN_ROOT: pluginRoot };
+  const cache = path.join(f.config, 'dloop', 'engines.json');
+  fs.mkdirSync(path.dirname(cache));
+  fs.writeFileSync(cache, JSON.stringify({
+    codex: { available: false, version: null },
+    grok: { available: false, version: null },
+  }));
   const result = spawnSync(process.execPath, [hook], { env, input: '{}', encoding: 'utf8' });
   assert.equal(result.status, 0);
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
-  assert.ok(context.includes(`Lesson-filing script path: ${JSON.stringify(script)}`));
-  fs.unlinkSync(path.join(f.home, '.claude', 'dloop-testing.md'));
+  const shellPath = process.platform === 'win32' ? script.replaceAll('\\', '/') : script;
+  assert.ok(context.includes(`Lesson-filing script path: "${shellPath}"`));
+  fs.unlinkSync(path.join(f.config, 'dloop-testing.md'));
   const off = spawnSync(process.execPath, [hook], { env, input: '{}', encoding: 'utf8' });
   assert.equal(off.status, 0);
   assert.ok(!off.stdout.includes('Lesson-filing script path:'));

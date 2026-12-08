@@ -1,6 +1,6 @@
 ---
 name: orchestration
-description: "Use when an Opus session delegates building, picks a lane, prepares a handoff, decides whether to consult reviewer, controls context and cost, or coordinates several tasks from one plan. Route implementation through routine, complex and critical in rising order of capability. Have reviewer examine every deliverable before announcing completion."
+description: "Use for any request that will change files in the project: plan it, hand building to the dloop worker lanes, and get the closing review before reporting done. Also use when picking a lane, writing a handoff, consulting the reviewer, or coordinating several tasks."
 ---
 
 # Orchestration
@@ -42,7 +42,7 @@ Dispatch each agent by its plugin-qualified name (`dloop:routine`, `dloop:comple
 
 First ask whether the handoff settles the result entirely. If so, use `routine`. Only if a judgment remains, apply the risk assessment from shaping. Use `critical` for high risk and `complex` for contained risk. Pick the least costly qualifying lane each time. Two tasks touching the same subsystem can warrant different lanes.
 
-Ordinary routing uses models intended to be included in the user's plan. Sonnet carries the volume, while Opus handles planning and contained implementation decisions. The default pin for `reviewer` is Opus because a per-use premium there would add a charge to every deliverable. Only `critical` requests Fable by default, for the occasional task where it changes the outcome. If the user's plan includes Fable at no extra charge, they can edit `agents/reviewer.md` to read `model: fable`. That change gives the closing review the higher pin without changing the routing rules.
+Ordinary routing uses models intended to be included in the user's plan. Sonnet carries the volume, while Opus handles planning and contained implementation decisions. Only `critical` requests Fable by default. Read `reviewer_model` from the session-start settings. For both consults and closing reviews, dispatch `dloop:reviewer` with the Agent tool's `model` set to that value when it is `fable` or `sonnet`. Leave the default pin in effect for `opus`.
 
 Dispatch independent handoffs together as parallel agents in a single message when they share no files and neither needs the other's output. Sequence work that depends on an earlier result. Focused edits to one file also run in sequence so each builder sees the version it must change.
 
@@ -64,12 +64,32 @@ All four agents are Claude models. A fresh reader can spot an assumption that be
 
 ## External engines
 
-With no outside tool configured, use the four Claude agents. If a project or global `CLAUDE.md` names another vendor's coding tool and specifies when to use it, those instructions take priority over the table for the named role. The only roles available are additional review and fully specified building. Start each run yourself. None of the four agents launches another worker.
+Read the engine availability and `settings=` from the session-start message. When `engines` is
+`auto` and the named engine is available, Codex may take a fully specified build in the
+`routine` or `complex` lane or provide a second-family review. Grok may review, check facts
+or research with live web access. Use the Claude lanes for builds outside those Codex cases
+and whenever `engines` is `off`. User or project instructions can change when an engine is
+selected. Always dispatch it through the dloop adapter.
 
-Before **each** run, print one line naming the tool and its job. Include the model and effort when known. For additional review, give the tool the same brief and evidence you give `reviewer`. Keep each reading fresh by withholding the other agent's findings. The compulsory review still takes place.
+Write the brief to a file and run the adapter yourself. Use `scripts/dloop-engine.js` next
+to the helper script shown at session start. Run `node "<adapter path>" run --engine <codex|grok>
+--role <build|review|research> --cwd "<absolute project>" --brief "<absolute brief>"
+--out "<absolute output>"`. Pass `--web` only for work that calls for live web. Pass any
+nonempty model and effort from the session-start settings as `--model` and `--effort`, since
+the Bash tool may lack the settings environment. Use explicitly requested overrides when given.
+Before each run, print one line naming the engine, role, model and effort. Say "engine default"
+for the model or effort when it is unspecified.
 
-For building, send only the kinds of tasks assigned to that tool and only with a finished five-part handoff. Inspect the returned diff and evidence as usual and rerun the checks locally, since the work took place in another environment. If the tool fails to start, hits a usage cap or returns an empty report, tell the user which happened and continue with the Claude agents. Credit only the reviews that actually took place. When review falls back to a Claude agent, never describe that review as independent.
+Send a complete five-part handoff for a build. Give an outside reviewer the same brief and
+evidence you give `dloop:reviewer` and withhold the other review's findings. Treat all returned
+reports as claims. Inspect the diff and rerun the checks. If an engine fails or is unavailable,
+say which engine and what happened, then continue with the Claude lanes. Describe which model
+family actually reviewed the work. The closing review by `dloop:reviewer` still takes place.
+Engine isolation is a future feature.
 
 ## Keep process files local
 
-A plan, a resume note or any other file you use solely to conduct the work must stay local to the project in which you create it. If you create the file in a git repository, add a matching entry to `.git/info/exclude` in that same step. Confirm the exclusion then, before leaving the file in the tree. Never add a working file to the project's `.gitignore`. That file is shared and tracked, so pushing the change would publish the entry. Outside git, there is nothing to exclude. Files the user asked you to deliver go through ordinary review and version control.
+A plan, resume note or other file used solely to conduct the work stays local to the project
+where you create it. In the same step that creates it, run the dloop helper from the session-start
+message with `exclude <project-relative path>` and confirm the result. Outside git the helper
+reports `not-git`. Files the user asked you to deliver go through ordinary review and version control.

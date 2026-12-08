@@ -1,19 +1,25 @@
 ---
 description: Sweep session findings, write a resume note for this project, and prepare for /clear
+allowed-tools: Bash(node:*), Bash(git:*), Read, Write, Edit
 ---
 
 Prepare this session to be cleared. Do the following, in order.
 
 ## 1. Check whether delivery-loop (working name) testing mode is active
 
-Check whether `~/.claude/dloop-testing.md` exists.
+Run the dloop helper from the session-start message with `testing-status`.
 
-**If it doesn't exist:** skip this step entirely. Testing mode is off; there's nothing to sweep.
+Before writing any record or running the filing script, check whether there was an earlier user
+request in this session. When the current wrap-up is the first request, write nothing, skip filing
+and the marker, and reply only: **Wrap-up incomplete: no session work to wrap. Clearing now would lose no session work.**
+Apply this guard whether testing mode is on, off or invalid.
 
-**If it exists:** its first non-empty line is the absolute path to `lessons.md`. It is valid if
-it is absolute and its parent directory exists; `lessons.md` itself need not exist. If the config
-is empty, invalid, or unreadable, report the problem and continue at step 3; don't invent a path.
-Call that parent directory the **Notes directory**; write `records/` beside the configured file.
+**If it prints `testing=off`:** skip the sweep and filing.
+
+**If it prints `testing=on` and `valid=no`:** report the invalid pointer as an unresolved filing stop.
+
+**If it prints `testing=on` and `valid=yes`:** use the reported `lessons` path. Call its parent
+the **Notes directory** and write `records/` beside the configured file.
 The step-2 script finds the repo, checks its branch and remote, and commits; you only write the
 record file. Use a private, dedicated Notes repo: testing mode authorizes direct default-branch
 pushes, including on existing installations; it does not open lesson PRs.
@@ -66,6 +72,7 @@ Never append to `lessons.md`. The fields for a `new` record are:
 | Field | Value / rule |
 |---|---|
 | `id`, `date`, `kind` | `L-<YYYYMMDD-HHMMSS>-<n>` (stable, never reused; n starts at 1), `YYYY-MM-DD`, `new` or `occurrence` |
+| `plugin_version` | Running dloop version from the session-start stamp |
 | `recurrence_of` | Earlier record ID, legacy fragment filename, or `none` |
 | `class` | One class from the fixed list below, or `other: <name>` (quote this YAML value) |
 | `polarity`, `severity` | `failure` / `success`; `low` / `medium` / `high` (high = wrong result reached the user, or work lost) |
@@ -76,7 +83,7 @@ Never append to `lessons.md`. The fields for a `new` record are:
 | `receipt` | Required evidence as above; use a YAML block scalar for multiline excerpts |
 | `refutes`, `refuted_by` | Earlier/later record ID, or `none`; link claims shown false |
 
-An **`occurrence`** contains only `id`, `date`, `kind: occurrence`, `recurrence_of`, `receipt`,
+An **`occurrence`** contains only `id`, `date`, `kind: occurrence`, `plugin_version`, `recurrence_of`, `receipt`,
 `caught_by`, and one-line `what_differs` (`nothing` is allowed). Do not repeat the full narrative.
 For a refutation, the new record's `refutes` is authoritative. Set the earlier record's
 `refuted_by` too if it is in this same new file; otherwise report its ID for the periodic audit
@@ -98,6 +105,7 @@ the occurrence in `records/20260103-110000.md` refers to it:
 id: L-20260102-100000-1
 date: 2026-01-02
 kind: new
+plugin_version: 0.2.0
 recurrence_of: none
 class: false-success
 polarity: failure
@@ -120,6 +128,7 @@ The orchestrator treated an empty check as proof. Rework took five minutes; requ
 id: L-20260103-110000-1
 date: 2026-01-03
 kind: occurrence
+plugin_version: 0.2.0
 recurrence_of: L-20260102-100000-1
 receipt: |
   Command: check-runner --path [path]
@@ -130,18 +139,19 @@ what_differs: Self caught the empty check before the final report.
 
 ## 2. File and recover pending records
 
-Write any eligible record file using section 1, then run this step even if no new file was written.
+When testing status was on and valid, write any eligible record file using section 1, then run
+this step even if no new file was written.
 If an earlier pending record lacks a real receipt, tell the user; do not delete or edit it.
 Do not adopt modifications to tracked records. Review the whole record for anonymization too:
 a clean heuristic scan cannot prove it is safe or that its receipt supports the claim.
 
 Run `node` with **the lesson-filing script path given in the session-start message**, quoted as
-one argument. If that message has no path, find `scripts/file-lesson-records.js` with the fallback
-glob `~/.claude/plugins/cache/dloop/dloop/*/scripts/file-lesson-records.js`.
-If several versions match, use the highest version directory; if none matches, report that stop.
-Do not use `${CLAUDE_PLUGIN_ROOT}` in this command file or reconstruct the filing procedure by hand.
+one argument, followed by the same `--config-dir "<absolute path>"` as the dloop helper. When
+you wrote a record file for this wrap-up, also pass `--new-record <YYYYMMDD-HHMMSS.md>` with its
+basename. If the session-start path is missing, get `plugin_root` from the helper's `stamp` and
+find `scripts/file-lesson-records.js` in that plugin copy. Report a stop if it is unavailable.
 
-The script reads `~/.claude/dloop-testing.md` itself, resolves the Notes repo and its
+The script reads the testing pointer in the active Claude config folder, resolves the Notes repo and its
 `records/.scan-terms`, recovers pending files and unpushed record commits, scans their contents,
 fetches the actual default branch, and files only eligible records with fixed commit messages.
 It checks every outgoing commit and scans the committed blobs before pushing. It permits one
@@ -166,11 +176,16 @@ A blocked untracked record does not prevent other clean records from filing; a b
 record prevents publishing the outgoing history containing it. Keep pending files for a later retry.
 
 Report whether stopped work is uncommitted or committed but not pushed; never claim it was filed.
-Keep unresolved stops in the wrap-up reply, **immediately above the final clear line** in step 6,
+Keep unresolved stops in the wrap-up reply, **immediately above the final line** in step 6,
 together with the dropped-for-no-safe-receipt count (including zero).
 No failure in steps 1-2 blocks step 3 or later steps.
 
 ## 3. Write a resume note for this project
+
+Run the dloop helper with `git-facts` and `stamp` now, in the current project. Copy every branch,
+remote and push statement from this `git-facts` block. This block reports local refs and whether
+remote state was checked. Use its wording without inferring what is on a server or using the
+start-of-session Git summary.
 
 Read the existing `RESUME-PROMPT.md` at the root of the current project in full before updating it.
 Treat overwriting a handoff note as a merge, not a write. Carry every thread in the existing note
@@ -178,10 +193,10 @@ forward, or state explicitly in the new note that it was deliberately closed. Ne
 silently. A second run in the same session updates the existing note with the work since the last
 run. Do not append everything or rewrite from memory. If no note exists, create one.
 
-Write the merged note to `RESUME-PROMPT.md` — a process
-artifact, not a deliverable. If this project is a git repository, make sure the file is excluded
-via `.git/info/exclude` (not `.gitignore` — that file stays reserved for the user's own concerns),
-adding it there if it isn't already present.
+Write the merged note to `RESUME-PROMPT.md` at the project root. Start the note with this exact
+format, substituting the running version, commit and current UTC ISO timestamp.
+
+`dloop <version> (<commit>) · written <UTC ISO> · branch facts from dloop git-facts`
 
 The note should let a fresh session with no memory of this conversation pick up exactly where this
 one left off. Cover, briefly:
@@ -191,21 +206,25 @@ one left off. Cover, briefly:
 
 Keep it tight — this is a working note for the next session, not a report for a reader.
 
-## 4. Mark that findings were swept
+## 4. Exclude the note and record wrap-up
 
-Write `~/.claude/dloop-wrapup-sentinel.json` with a timestamp, e.g.
-`{"wrapped_up_at": "<ISO-8601 timestamp>"}`. This is what lets the `SessionStart` hook confirm
-`/wrap-up` actually ran before the next `/clear`, instead of assuming it did.
+After successfully writing the note, run the helper with `exclude RESUME-PROMPT.md` from the
+project root and relay its line. `not-git` is a successful result outside a Git repository.
+After exclusion succeeds, run the helper with `mark-wrapped --note "<absolute note path>"`.
+Use its result as evidence and never write the marker by hand.
 
 ## 5. Run any handoff check the user's instructions require
 
 If the user's own instructions (global or project `CLAUDE.md`) ask for a check of the handoff note at
 wrap-up — a cold read, or a review by another agent or engine — run it now, against the note written
 in step 3, fix what it finds, and say in one line what ran. If their instructions allow skipping it,
-say "skipped" and why; never skip silently. If their instructions say nothing about it, skip this step.
+say "skipped" and why. If their instructions say nothing about it, say "no handoff check configured".
 
 ## 6. Tell the user to clear
 
-End your reply with exactly this, on its own line, so it's impossible to miss:
+End with exactly one of the following lines. Use the success line only if the note, exclusion
+and marker succeeded, and any lesson filing has no unresolved stop.
 
-**Findings swept — run /clear now.**
+**Wrapped up: run /clear now.**
+
+**Wrap-up incomplete: <what did not run>. Clearing now would lose <what>.**

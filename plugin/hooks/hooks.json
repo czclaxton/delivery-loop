@@ -1,5 +1,5 @@
 {
-  "description": "delivery-loop (working name) session hooks: reports plugin version drift, injects testing-mode context on every session start, and flags a skipped /wrap-up before the previous clear.",
+  "description": "Loads the orchestration contract, checks for a closing review and guards worker Git commands.",
   "hooks": {
     "SessionStart": [
       {
@@ -10,14 +10,27 @@
             "timeout": 10
           }
         ]
-      },
+      }
+    ],
+    "Stop": [
       {
-        "matcher": "clear",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.js\" clear",
-            "timeout": 10
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-check.js\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/worker-guard.js\"",
+            "timeout": 5
           }
         ]
       }

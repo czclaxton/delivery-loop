@@ -72,9 +72,9 @@ Write the completed spec to `PLAN.md` at the current project root, unless the us
 different destination. Read an existing file before updating it; if it covers unrelated work,
 use a new `PLAN-<short-task-slug>.md` filename instead of overwriting it.
 
-This is a process artifact. In a git repository, ensure its exact path is covered by
-`.git/info/exclude` in the same step that creates it, adding an entry if needed. Never use
-`.gitignore` for this. Outside git, no exclusion is needed. If saving the spec or adding its exclude entry fails, tell the user which step failed, paste the
+This is a process artifact. In the same step that creates it, run the dloop helper from the
+session-start message with `exclude <project-relative path>` and verify the result. Outside git,
+the helper reports `not-git`. If saving the spec or adding its exclude entry fails, tell the user which step failed, paste the
 full spec into the chat, and make no claim that it was saved.
 
 Write exactly five top-level parts, each detailed enough to understand without other context.

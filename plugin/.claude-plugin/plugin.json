@@ -1,6 +1,6 @@
 {
   "name": "dloop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Your session plans and judges the work. It delegates building to subagents on three Claude model tiers according to how routine the task is and what a mistake would cost. Every deliverable receives a closing review before release.",
   "author": {
     "name": "Connor Claxton",
@@ -15,5 +15,52 @@
     "model-routing",
     "opus",
     "orchestration"
-  ]
+  ],
+  "userConfig": {
+    "reviewer_model": {
+      "type": "string",
+      "title": "Reviewer model",
+      "description": "Claude model for decision consults and closing reviews.",
+      "options": [
+        "opus",
+        "fable",
+        "sonnet"
+      ],
+      "default": "opus"
+    },
+    "engines": {
+      "type": "string",
+      "title": "External engines",
+      "description": "Allow dispatch to available Codex and Grok engines.",
+      "options": [
+        "auto",
+        "off"
+      ],
+      "default": "auto"
+    },
+    "codex_model": {
+      "type": "string",
+      "title": "Codex model",
+      "description": "Leave blank to use the Codex default.",
+      "default": ""
+    },
+    "codex_effort": {
+      "type": "string",
+      "title": "Codex reasoning effort",
+      "description": "Default reasoning effort for Codex workers.",
+      "options": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "medium"
+    },
+    "grok_model": {
+      "type": "string",
+      "title": "Grok model",
+      "description": "Leave blank to use the Grok default.",
+      "default": ""
+    }
+  }
 }
