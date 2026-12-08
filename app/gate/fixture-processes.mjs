@@ -25,6 +25,8 @@ function plainNode(command,id,readImagePath) {
 
 // Keep classifications across samples, without retaining raw command lines.
 export function observeCommand(p,command,id,readImagePath) {
+  // Full image path, read once when the process can be opened (used to bind Codex infrastructure).
+  if (p.loadedPath===undefined) { const loaded=readImagePath(); p.loadedPath=loaded ? loaded.toLowerCase() : null; }
   if (p.image?.toLowerCase()==='conhost.exe' && process.env.SystemRoot) {
     const expected=path.win32.join(process.env.SystemRoot,'System32','conhost.exe').toLowerCase();
     if (!p.consoleImage) {
@@ -57,9 +59,15 @@ export function observeCommand(p,command,id,readImagePath) {
 export const processKey=p=>p.pid+'/'+p.createdAt;
 const exact=p=>p.bearing===true && !p.offFixture;
 
-export function processEvidence(known,job,branch,registered=new Set(),infraImages=new Set()) {
+export function processEvidence(known,job,branch,registered=new Set(),infra={dir:null,names:new Set()}) {
   const attemptProcesses=[],hiddenDetail=[],parentsWithNode=new Set(),parents=new Set(),hostCounts=new Map();
-  let engineHelperCount=0,engineInfraCount=0,hiddenOutside=0,liveChildCount=0;
+  let engineHelperCount=0,hiddenOutside=0,liveChildCount=0;
+  const engineInfra=[];
+  // A Codex infrastructure program: a shipped name (sandbox setup, code-mode host only) whose full image
+  // path, when Windows lets us read it, is the folder of the codex.exe the app launched.
+  const infraProgram=q=>!!q && infra.names.has(q.image?.toLowerCase()) &&
+    (q.loadedPath==null || q.loadedPath===infra.dir+'\\'+q.image.toLowerCase());
+  const infraChain=q=>{ for (let a=q.parent;a && a!==branch;a=a.parent) if (!infraProgram(a)) return false; return true; };
   for (const p of known.values()) {
     parents.add(p.parent);
     if (p.image?.toLowerCase()==='conhost.exe')
@@ -91,10 +99,12 @@ export function processEvidence(known,job,branch,registered=new Set(),infraImage
     // Codex's own shipped programs (and console hosts of the engine or of those programs) in the engine's
     // branch are infrastructure; their command lines may be unreadable (elevated sandbox setup).
     const img=p.image?.toLowerCase();
-    const engineInfra=!engineHelper && inBranch && !p.bearing && !attemptDescendant && jobMember &&
-      (infraImages.has(img) || (img==='conhost.exe' && (p.parent===branch || infraImages.has(p.parent?.image?.toLowerCase()))));
-    if (engineInfra) engineInfraCount++;
-    if (!registered.has(processKey(p)) && !engineHelper && !engineInfra && !fixtureNodeChild && !consoleHost && (p.hidden || !p.readable)) {
+    const isInfra=!engineHelper && inBranch && !p.bearing && !attemptDescendant && jobMember && infraChain(p) &&
+      (infraProgram(p) || (img==='conhost.exe' && p.consoleImage==='system' && !p.offConsole && !parents.has(p) &&
+        (p.parent===branch || infraProgram(p.parent))));
+    if (isInfra) engineInfra.push({pid:p.pid,createdAt:p.createdAt,image:p.image,parentPid:p.parentPid,
+      pathVerified:img==='conhost.exe' || p.loadedPath!=null});
+    if (!registered.has(processKey(p)) && !engineHelper && !isInfra && !fixtureNodeChild && !consoleHost && (p.hidden || !p.readable)) {
       if (jobMember || attemptDescendant) hiddenDetail.push({pid:p.pid,createdAt:p.createdAt,image:p.image,
         parentPid:p.parentPid,jobMember,attemptDescendant,why:attemptDescendant?'descendant-unreadable':'command-unreadable'});
       else if (p.hidden && !p.bearing) hiddenOutside++;
@@ -108,5 +118,5 @@ export function processEvidence(known,job,branch,registered=new Set(),infraImage
       hidden:p.hidden,started:p.started,exited,exitCode:p.exitCode,disappearedAt:p.disappearedAt,
       exitObservedBy:exited?'disappearance':null});
   }
-  return {attemptProcesses,engineHelperCount,engineInfraCount,hiddenCommandLines:hiddenDetail.length,hiddenDetail,hiddenOutside,liveChildCount};
+  return {attemptProcesses,engineHelperCount,engineInfraCount:engineInfra.length,engineInfra,hiddenCommandLines:hiddenDetail.length,hiddenDetail,hiddenOutside,liveChildCount};
 }

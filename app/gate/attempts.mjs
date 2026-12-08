@@ -84,7 +84,8 @@ const fixtureProcess=p=>p.attemptDescendant?p.fixtureNodeChild===true || p.conso
 export function recordProcessEvidence(row,observed) {
   if (!observed) return;
   const processes=observed.attemptProcesses;
-  Object.assign(row,{processes,attemptProcesses:processes,engineHelperCount:observed.engineHelperCount,observerComplete:observed.complete,
+  Object.assign(row,{processes,attemptProcesses:processes,engineHelperCount:observed.engineHelperCount,
+    engineInfraCount:observed.engineInfraCount ?? 0,engineInfra:observed.engineInfra ?? [],observerComplete:observed.complete,
     hiddenCommandLines:observed.hiddenCommandLines,hiddenDetail:observed.hiddenDetail,hiddenOutside:observed.hiddenOutside,
     liveChildCount:observed.liveChildCount,maxGapMs:observed.maxGapMs,
     commandClass:processes.length && processes.every(fixtureProcess)?'fixture-exact':'other'});

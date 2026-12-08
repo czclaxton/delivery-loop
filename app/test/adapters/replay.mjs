@@ -25,8 +25,12 @@ export function temp(t,prefix='dl-case-') {
   });
   return dir;
 }
-export async function until(read) {
-  for (let i=0;i<3000;i++) {
+// At least 3000 ticks, and up to 10 s of wall time: S15 added config and MCP status round trips before a
+// Codex thread starts, and parallel test files can starve a fixed tick budget. performance.now is used
+// because some tests mock Date.now.
+export async function until(read,ms=10000) {
+  const end=performance.now()+ms;
+  for (let i=0;i<3000 || performance.now()<end;i++) {
     const result=read();
     if (result) return result;
     await tick();

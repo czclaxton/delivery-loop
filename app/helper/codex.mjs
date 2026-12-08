@@ -204,8 +204,11 @@ function serverNames(config) {
   return names
 }
 
+// S15: every Codex app-server the helper starts carries the static add-on overrides, the
+// preflight discovery launch included (it learns MCP server names and never starts a thread).
+export const staticCodexOverrides=['approvals_reviewer="user"','notify=[]','features.plugins=false','features.apps=false']
 export async function discoverCodexServers(bin,cwd,register,spawnServer=tracked) {
-  const child=spawnServer(bin,['app-server'],{cwd,env:launchEnv(),stdio:'pipe'},register)
+  const child=spawnServer(bin,['app-server',...staticCodexOverrides.flatMap(value=>['-c',value])],{cwd,env:launchEnv(),stdio:'pipe'},register)
   const rpc=appServerRpc(child,msg=>{if (msg.id!==undefined) throw Error('unexpected-probe-request')},()=>{})
   const timer=setTimeout(rpc.close,30000)
   try {
@@ -233,7 +236,7 @@ export async function mcpToolCounts(call) {
 }
 
 export async function createCodex(p, runtime, spawnServer=tracked) {
-  const overrides=['approvals_reviewer="user"','notify=[]','features.plugins=false','features.apps=false',
+  const overrides=[...staticCodexOverrides,
     ...runtime.serverNames.map(name=>'mcp_servers.'+name+'.enabled=false')]
   const child=spawnServer(runtime.bin,['app-server',...overrides.flatMap(value=>['-c',value])],
     {cwd:p.folder,env:launchEnv(),stdio:'pipe'},p.register)

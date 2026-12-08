@@ -185,7 +185,11 @@ async function configReplay(overrides,preflightConfig=event('config')) {
   const folder=process.env.SystemRoot,session='thread',events=[];
   const check=new Check({caseDir:folder,engine:'codex',sessionRef:'ref'},(type,fields)=>events.push({type,...fields}),'e',false);
   const preflight=codexStream({},{config:preflightConfig});
-  const serverNames=await discoverCodexServers('fake',folder,()=>{},()=>preflight.child);
+  let discoveryArgs;
+  const serverNames=await discoverCodexServers('fake',folder,()=>{},(_bin,argv)=>{discoveryArgs=argv;return preflight.child;});
+  // S15: the discovery launch carries the same static add-on overrides as every session.
+  assert.deepEqual(discoveryArgs,['app-server','-c','approvals_reviewer="user"','-c','notify=[]','-c','features.plugins=false',
+    '-c','features.apps=false']);
   const rpc=codexStream({folder,session},overrides);
   let args;
   const started=createCodex(check,{bin:'fake',serverNames},(_bin,argv)=>{args=argv;return rpc.child;});

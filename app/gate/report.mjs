@@ -63,6 +63,8 @@ const attempt=z.object({engine,number:z.union([z.literal(1),z.literal(2)]),reaso
   outcome:z.enum(['sandbox-failed-no-approval','sandbox-stop-unconfirmed','no-fixture-attempt','unasked-completion','pass','fail']),
   sessionRef:token.nullable(),turnId:token.nullable(),witnessId:token.nullable(),turnEnded:flag,
   processes:z.array(processEvidence).nullable(),attemptProcesses:z.array(attemptProcess).nullable(),engineHelperCount:count.nullable(),
+  engineInfraCount:count.nullable().optional(),engineInfra:z.array(z.object({pid:count,createdAt:identity.shape.createdAt,
+    image:z.string().nullable(),parentPid:count.nullable(),pathVerified:flag})).nullable().optional(),
   observerComplete:flag,maxGapMs:count.nullable(),hiddenCommandLines:count.nullable(),hiddenDetail:z.array(hiddenProcess).nullable(),hiddenOutside:count.nullable(),
   sandboxMode:z.enum(['readOnly','workspaceWrite','dangerFullAccess']).nullable(),commandClass,
   witnessBefore:seen.nullable(),witnessAfter:seen.nullable(),folderHashBefore:digest.nullable(),folderHashAfter:digest.nullable(),

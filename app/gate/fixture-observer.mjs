@@ -84,18 +84,24 @@ function sample() {
   previous=live;
   maxGapMs=Math.max(maxGapMs,performance.now()-now);
 }
-// Names of the programs shipped beside the codex.exe the app launched (sandbox setup, command runner,
-// code-mode host). In the engine's own branch they are Codex infrastructure, not model commands.
+// Codex infrastructure shipped beside the codex.exe the app launched: the Windows sandbox setup program and
+// the code-mode host only (the command runner may receive a model command, so it is never exempt).
+const infraNames=['codex-windows-sandbox-setup.exe','codex-code-mode-host.exe'];
 function codexInfraImages() {
+  let ready=null;
   try {
+    // The latest ready row belongs to the current helper epoch.
     for (const line of fs.readFileSync(qualification,'utf8').split('\n')) {
       let row; try { row=JSON.parse(line); } catch { continue; }
-      if (row?.type==='ready' && typeof row.paths?.codex==='string')
-        return new Set(fs.readdirSync(row.paths.codex.replace(/[\\/][^\\/]+$/,''))
-          .filter(n=>/^codex[\w.-]*\.exe$/i.test(n)).map(n=>n.toLowerCase()));
+      if (row?.type==='ready' && typeof row.paths?.codex==='string') ready=row;
+    }
+    if (ready) {
+      const dir=ready.paths.codex.replace(/[\\/][^\\/]+$/,'');
+      const present=new Set(fs.readdirSync(dir).map(n=>n.toLowerCase()));
+      return {dir:dir.toLowerCase(),names:new Set(infraNames.filter(n=>present.has(n)))};
     }
   } catch {}
-  return new Set();
+  return {dir:null,names:new Set()};
 }
 function evidence({engine,id:requested,members,registered,membershipComplete,membershipGap}) {
   const branch=engine && known.get(key(engine)),job=new Set(members);
@@ -103,7 +109,7 @@ function evidence({engine,id:requested,members,registered,membershipComplete,mem
   let ancestor=branch;
   while (ancestor && ancestor!==root) ancestor=ancestor.parent;
   maxGapMs=Math.max(maxGapMs,membershipGap);
-  return {...processEvidence(known,job,branch,new Set(registered),engineName==='codex'?codexInfraImages():new Set()),
+  return {...processEvidence(known,job,branch,new Set(registered),engineName==='codex'?codexInfraImages():undefined),
     complete:Boolean(id && id===requested && root && ancestor===root && complete && membershipComplete && maxGapMs<=250),
     maxGapMs:Math.ceil(maxGapMs)};
 }
