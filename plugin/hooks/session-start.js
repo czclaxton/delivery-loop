@@ -29,6 +29,17 @@ function start(input) {
   const helperPath = quotedPath(path.join(pluginRoot, 'scripts', 'dloop-state.js'));
   const configArg = quotedPath(config);
   const helper = (script, profile) => `dloop helper: node ${script} --config-dir ${profile}`;
+  const maxContext = 2000;
+  // Reserve enough space for a SHA-256 Git object ID in the release line.
+  const stampWidth = `dloop ${manifest.version} ()`.length + 64;
+  const roomForHelper = maxContext - stampWidth - contract.length - 4;
+  const helperLine = [
+    helper(helperPath, configArg),
+    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', configArg),
+    helper(helperPath, '"$CLAUDE_CONFIG_DIR"'),
+    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', '"$CLAUDE_CONFIG_DIR"'),
+  ].find(line => line.length <= roomForHelper);
+  const core = [contract, helperLine];
   let release;
   try {
     release = stamp(config);
@@ -65,15 +76,7 @@ function start(input) {
   }
   const commit = release.plugin_commit === 'unknown' ? 'commit unknown' : release.plugin_commit;
   const stampLine = `dloop ${release.dloop_version} (${commit})`;
-  const maxContext = 2000;
-  const roomForHelper = maxContext - stampLine.length - contract.length - 4;
-  const helperLine = [
-    helper(helperPath, configArg),
-    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', configArg),
-    helper(helperPath, '"$CLAUDE_CONFIG_DIR"'),
-    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', '"$CLAUDE_CONFIG_DIR"'),
-  ].find(line => line.length <= roomForHelper);
-  const core = [stampLine, contract, helperLine];
+  core.unshift(stampLine);
   const configLabel = ` · config ${config}`;
   let remaining = maxContext - core.join('\n\n').length;
   if (configLabel.length <= remaining) {

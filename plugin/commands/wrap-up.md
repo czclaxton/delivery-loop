@@ -5,13 +5,17 @@ allowed-tools: Bash(node:*), Bash(git:*), Read, Write, Edit, Agent
 
 Prepare this session to be cleared. Do the following, in order.
 
+First run the dloop helper from the session-start message with `unmark` from the project root.
+Continue only if it exits 0 and prints `unmarked=` or `none`. Otherwise use the incomplete ending
+in step 6.
+
 ## 1. Check whether delivery-loop (working name) testing mode is active
 
 Run the dloop helper from the session-start message with `testing-status`.
 
 Before writing any record or running the filing script, check whether there was an earlier user
-request in this session. When the current wrap-up is the first request, write nothing, skip filing
-and the marker, and reply only: **Wrap-up incomplete: no session work to wrap. Clearing now would lose no session work.**
+request in this session. When the current wrap-up is the first request, leave the note alone, skip
+filing and marking, and reply only: **Wrap-up incomplete: no session work to wrap. Clearing now would lose no session work.**
 Apply this guard whether testing mode is on, off or invalid.
 
 **If it prints `testing=off`:** skip the sweep and filing.
@@ -181,7 +185,7 @@ together with the dropped-for-no-safe-receipt count (including zero).
 An unresolved filing stop still permits preparing the handoff and saving the note. It prevents
 recording wrap-up in step 6.
 
-## 3. Prepare the handoff and run any required check
+## 3. Prepare the handoff
 
 Read the existing `RESUME-PROMPT.md` at the root of the current project in full before updating it.
 Treat overwriting a handoff note as a merge, not a write. Carry every thread in the existing note
@@ -197,25 +201,22 @@ one left off. Cover, briefly:
 
 Keep it tight — this is a working note for the next session, not a report for a reader.
 
-If the user's global or project `CLAUDE.md` requires a handoff check at wrap-up, run it on
-the merged draft now. Address any findings and report in one line what ran and whether it
-passed. If the user's instructions allow skipping it, say "skipped" and why. If there is no
-such instruction, say "no handoff check configured". A required check that fails or does not
-run prevents recording wrap-up in step 6.
+## 4. Collect Git facts and the release stamp, write the note, and run the handoff check
 
-## 4. Write the note, then record Git facts and the release stamp
+From the project root, run the dloop helper with `git-facts`, then with `stamp`. If either
+command fails or its output is missing, leave the existing note alone and use the incomplete ending.
 
-Write the merged draft to `RESUME-PROMPT.md` at the project root with an incomplete header
-while the Git facts and release stamp are pending. From the project root, run the dloop helper
-with `git-facts`, then with `stamp`. If either command fails or its output is missing, keep the
-incomplete header and use the incomplete ending.
-
-Copy this run's `git-facts` block into the note, including the exact standalone
-`current_branch=<branch>` line (or `current_branch=none`). The block reports local refs and
-whether remote state was checked. Replace the incomplete header using this run's version and
-commit from `stamp` and the current ISO UTC time.
+Write the merged draft to `RESUME-PROMPT.md` at the project root. Copy the full `git-facts`
+block verbatim into the note. Start the first line with this run's version and commit from
+`stamp` and the current ISO UTC time, using this format.
 
 `dloop <version> (<commit>) · written <UTC ISO> · branch facts from dloop git-facts`
+
+If the user's global or project `CLAUDE.md` requires a handoff check at wrap-up, run it on
+the written `RESUME-PROMPT.md`. Address any findings and report in one line what ran and
+whether it passed. If the user's instructions allow skipping it, say "skipped" and why. If
+there is no such instruction, say "no handoff check configured". A required check that fails
+or does not run prevents recording wrap-up in step 6.
 
 ## 5. Exclude the note
 
@@ -231,7 +232,7 @@ failed or did not run. Before recording wrap-up, confirm all of these conditions
 - Lesson filing, when on, had no unresolved stop.
 - Any required handoff check passed.
 - `git-facts` and `stamp` succeeded.
-- The note was written, contains the Git facts, and its first line matches the stamp and the format in step 4.
+- The note was written, contains the full Git facts block, and its first line matches the stamp and the format in step 4.
 - `exclude` succeeded with `excluded=` or `not-git`.
 
 Only then run `mark-wrapped --note "<absolute note path>"` from the project root as the last

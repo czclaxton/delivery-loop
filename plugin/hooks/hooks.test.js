@@ -35,15 +35,16 @@ function setup(t, { git = false } = {}) {
   const start = (extra) => hook('session-start', extra).hookSpecificOutput.additionalContext;
   const stop = (extra) => hook('stop-check', extra);
   let nextId = 0;
-  const row = (type, content, isSidechain) => fs.appendFileSync(transcript,
-    JSON.stringify({ type, isSidechain, message: { content } }) + '\n');
+  const row = (type, content, isSidechain, metadata) => fs.appendFileSync(transcript,
+    JSON.stringify({ type, isSidechain, message: { content }, ...metadata }) + '\n');
   const append = (tool, sidechain) => {
     const id = `toolu-${++nextId}`;
     row('assistant', [{ id, ...tool }], sidechain);
     return id;
   };
   const write = (file, tool = 'Write', sidechain) => append({
-    type: 'tool_use', name: tool, input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: file },
+    type: 'tool_use', name: tool,
+    input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: path.resolve(f.project, file) },
   }, sidechain);
   const agent = (lane, { tool = 'Agent', description, prompt, sidechain } = {}) => append({
     type: 'tool_use', name: tool, input: { subagent_type: `dloop:${lane}`, description, prompt },
@@ -87,7 +88,10 @@ test('SessionStart injects ordered context, settings and testing path', t => {
 test('SessionStart uses transcript-selected config and consumes only its own clear marker', t => {
   const f = setup(t);
   const note = path.join(f.project, 'RESUME-PROMPT.md');
-  fs.writeFileSync(note, `dloop 0.2.0 (unknown) · written ${new Date().toISOString()}\nsession handoff`);
+  const releaseStamp = f.node(state, ['stamp']);
+  assert.equal(releaseStamp.status, 0, releaseStamp.stdout);
+  const commit = /^plugin_commit=(.+)$/m.exec(releaseStamp.stdout)[1];
+  fs.writeFileSync(note, `dloop 0.2.0 (${commit}) · written ${new Date().toISOString()}\nsession handoff`);
   const result = f.node(state, ['mark-wrapped', '--note', note]);
   assert.equal(result.status, 0, result.stdout);
   const marker = result.stdout.trim().slice('marked='.length);
@@ -141,6 +145,7 @@ test('SessionStart sends the contract and a fallback release when stamp throws',
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   assert.match(context, /^dloop 0\.2\.0 \(commit unknown\)/);
   assert.match(context, /This session is the dloop orchestrator/);
+  assert.match(context, /dloop helper: node/);
   assert.match(fs.readFileSync(path.join(f.config, 'dloop', 'hook-errors.log'), 'utf8'),
     /SessionStart: fixture stamp failed/);
 });
@@ -223,14 +228,34 @@ test('SessionStart prints cached engines while refreshing a stale cache in the b
   assert.match(f.start(), /Engines: codex codex fake, grok grok fake/);
 });
 
-test('Stop exempts process files at any depth and ignores sidechain builds', t => {
+test('Stop exempts exact project-root process files and ignores sidechain builds', t => {
   const f = setup(t);
   f.write('RESUME-PROMPT.md', 'Write', false);
-  f.write('docs/PLAN.md', 'Edit');
-  f.write('docs\\notes\\RESUME-PROMPT.md', 'MultiEdit');
+  f.write('PLAN.md', 'Edit');
   f.write('src/index.js', 'Edit', true);
   f.agent('complex', { sidechain: true });
   assert.equal(f.stop(), null);
+  for (const file of ['docs/PLAN.md', 'docs/notes/RESUME-PROMPT.md', 'plan.md']) {
+    f.row('user', 'Build another change');
+    f.write(file);
+    assert.equal(f.stop().decision, 'block', file);
+  }
+});
+
+test('Stop counts absolute writes only inside the project and falls back to CLAUDE_PROJECT_DIR', t => {
+  const f = setup(t);
+  f.write(path.join(f.temporary, 'records', 'lesson.md'));
+  f.write(`${f.project}-sibling/src/index.js`);
+  f.row('assistant', [{ type: 'tool_use', name: 'Write', input: { file_path: 'relative.js' } }]);
+  assert.equal(f.stop(), null);
+
+  f.env.CLAUDE_PROJECT_DIR = f.project;
+  f.write('src/index.js');
+  assert.equal(f.stop({ cwd: path.join(f.temporary, 'other') }), null);
+  assert.equal(f.stop({ cwd: undefined }).decision, 'block');
+  if (process.platform === 'win32') {
+    assert.equal(f.stop({ cwd: f.project.toUpperCase() }).decision, 'block');
+  }
 });
 
 test('Stop counts the configured build tools without reading Git or project files', t => {
@@ -245,6 +270,7 @@ test('Stop counts the configured build tools without reading Git or project file
     () => f.agent('critical'),
     () => f.shell('node "dloop-engine.js" run --engine codex --role build'),
     () => f.shell('node dloop-engine.js run --role build', 'PowerShell'),
+    () => f.shell('node "dloop-engine.js" run --role=build'),
   ];
   for (const build of builds) {
     f.row('user', 'Build another change', false);
@@ -263,7 +289,10 @@ test('Stop rejects consults and requires a matching successful main-thread closi
     assert.equal(f.stop().decision, 'block', description);
   }
   const failed = f.agent('reviewer', { description: 'Closing review' });
-  f.result(failed, true);
+  f.row('user', [
+    { type: 'tool_result', tool_use_id: failed, is_error: true },
+    { type: 'text', text: 'The review failed.' },
+  ]);
   assert.equal(f.stop().decision, 'block');
   f.close({ sidechain: true });
   assert.equal(f.stop().decision, 'block');
@@ -271,7 +300,7 @@ test('Stop rejects consults and requires a matching successful main-thread closi
   f.result('unrelated-id');
   f.result(review, false, true);
   assert.equal(f.stop().decision, 'block');
-  f.result(review, false, false);
+  f.result(failed, false, false);
   assert.equal(f.stop(), null);
 });
 
@@ -301,11 +330,15 @@ test('Stop allows a question-only turn with ordinary shell calls in a dirty repo
   }
 });
 
-test('Stop resets only for a main-thread user string or text item', t => {
+test('Stop ignores skill and compaction text and resets for a human user prompt', t => {
   const f = setup(t);
+  f.row('user', '/dloop:build', false, { promptId: 'build-turn' });
   const build = f.write('src/index.js');
   f.result(build);
   f.row('user', [{ type: 'text', text: 'Sidechain question?' }], true);
+  f.row('user', [{ type: 'text', text: 'Skill instructions' }], false, { isMeta: true, promptId: 'build-turn' });
+  f.row('user', 'Compacted context', false, { isCompactSummary: true });
+  f.row('user', [{ type: 'image' }]);
   assert.equal(f.stop().decision, 'block');
   f.row('user', [{ type: 'text', text: 'What changed?' }]);
   f.shell('git status');
@@ -316,16 +349,47 @@ test('Stop resets only for a main-thread user string or text item', t => {
   assert.equal(f.stop(), null);
 });
 
-test('Stop blocks with the prescribed reason and allows a stop hook follow-up', t => {
+test('Stop records each block and blocks a follow-up only for new unreviewed builds', t => {
   const f = setup(t);
+  const record = path.join(f.config, 'dloop', 'sessions', 'session-id.stop.json');
+  const saved = () => JSON.parse(fs.readFileSync(record, 'utf8'));
+  const followUp = () => f.stop({ stop_hook_active: true });
+  f.row('user', 'Build a change', false, { promptId: 'turn-one' });
   f.write('src/index.js');
   assert.deepEqual(f.stop({ stop_hook_active: false }), {
     decision: 'block',
     reason: 'dloop: this turn built or edited project files and no closing review by dloop:reviewer ' +
       'followed. Get the closing review now, or tell the user plainly that no closing review was obtained and why.',
   });
+  assert.deepEqual(saved(), { turn: 'turn-one', blockedBuilds: 1 });
+  f.row('user', [{ type: 'text', text: 'Stop hook feedback' }], false, { isMeta: true, promptId: 'turn-one' });
   f.write('src/new.js');
-  assert.equal(f.stop({ stop_hook_active: true }), null);
+  assert.equal(followUp().decision, 'block');
+  assert.deepEqual(saved(), { turn: 'turn-one', blockedBuilds: 2 });
+  f.row('assistant', [{ type: 'text', text: 'The review could not finish.' }]);
+  assert.equal(followUp(), null);
+  f.write('src/reviewed.js');
+  f.close();
+  assert.equal(followUp(), null);
+
+  f.row('user', 'Another question', false, { promptId: 'turn-two' });
+  assert.equal(followUp(), null);
+  assert.ok(!fs.existsSync(record));
+  f.write('src/another.js');
+  assert.equal(followUp().decision, 'block');
+  assert.deepEqual(saved(), { turn: 'turn-two', blockedBuilds: 1 });
+});
+
+test('Stop skips oversized transcript rows as both boundaries and tool events', t => {
+  const f = setup(t);
+  const oversized = 'é'.repeat(1024 * 1024);
+  f.write('src/index.js');
+  f.row('user', oversized);
+  assert.equal(f.stop().decision, 'block');
+  f.row('user', 'A new turn');
+  f.row('assistant', [{ type: 'tool_use', name: 'Write',
+    input: { file_path: path.join(f.project, 'src', 'large.js'), content: oversized } }]);
+  assert.equal(f.stop(), null);
 });
 
 test('Stop skips truncated and unparseable rows and logs one line for an internal failure', t => {

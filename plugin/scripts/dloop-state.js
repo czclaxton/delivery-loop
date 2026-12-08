@@ -84,10 +84,13 @@ function markWrapped(config, project, note) {
   const contents = fs.readFileSync(note, 'utf8');
   if (!contents.trim()) throw new Error('note empty');
   const [firstLine, ...body] = contents.split(/\r?\n/);
-  const prefix = `dloop ${state.manifest.version}`;
+  const release = state.stamp(config);
+  const prefix = `dloop ${release.dloop_version}`;
   if (!firstLine.startsWith(prefix) || (firstLine.length > prefix.length && !/\s/.test(firstLine[prefix.length]))) {
     throw new Error('note must start with the running dloop version');
   }
+  const commit = /^\(([^()]+)\)(?=\s|$)/.exec(firstLine.slice(prefix.length).trimStart())?.[1];
+  if (commit !== release.plugin_commit) throw new Error('note must contain the running dloop commit');
   const now = Date.now();
   const fresh = time => time >= now - 15 * 60 * 1000 && time <= now + 2 * 60 * 1000;
   const written = /(?:^|\s)written\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00))(?=\s|$)/
@@ -99,17 +102,32 @@ function markWrapped(config, project, note) {
   if (!fresh(writtenAt)) throw new Error('note written timestamp is stale');
   if (!fresh(info.mtimeMs)) throw new Error('note stale');
   const facts = gitFacts(project);
-  if (facts.inside_git === 'yes' && !body.includes(`current_branch=${facts.current_branch}`)) {
-    throw new Error('note must contain the current_branch line from git-facts');
+  if (facts.inside_git === 'yes') {
+    for (const [key, value] of Object.entries(facts)) {
+      if (!body.includes(`${key}=${value}`)) {
+        throw new Error(`note must contain the ${key} line from git-facts`);
+      }
+    }
   }
   const file = state.markerPath(config, project);
   state.writeJson(file, {
     wrapped_up_at: new Date(now).toISOString(),
     project,
     note,
-    dloop_version: state.manifest.version,
+    dloop_version: release.dloop_version,
   });
   print(`marked=${file}`);
+}
+
+function unmark(config, project) {
+  const file = state.markerPath(config, project);
+  try {
+    fs.unlinkSync(file);
+    print(`unmarked=${file}`);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    print('none');
+  }
 }
 
 const relay = (plugin, name) =>
@@ -204,6 +222,7 @@ function main(args) {
         return print(on ? `testing=on lessons=${lessons} valid=${valid ? 'yes' : 'no'}` : 'testing=off');
       }
       case 'git-facts': return printGitFacts(project);
+      case 'unmark': return unmark(config, project);
       case 'setup-aliases': return aliases(config, false);
       case 'restore-v1-aliases': return aliases(config, true);
     }
