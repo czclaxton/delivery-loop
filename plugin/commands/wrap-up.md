@@ -1,6 +1,6 @@
 ---
 description: Sweep session findings, write a resume note for this project, and prepare for /clear
-allowed-tools: Bash(node:*), Bash(git:*), Read, Write, Edit
+allowed-tools: Bash(node:*), Bash(git:*), Read, Write, Edit, Agent
 ---
 
 Prepare this session to be cleared. Do the following, in order.
@@ -187,6 +187,9 @@ remote and push statement from this `git-facts` block. This block reports local 
 remote state was checked. Use its wording without inferring what is on a server or using the
 start-of-session Git summary.
 
+If either command fails or its output is missing, leave the existing note and marker alone
+and use the incomplete ending. Use only results from this run.
+
 Read the existing `RESUME-PROMPT.md` at the root of the current project in full before updating it.
 Treat overwriting a handoff note as a merge, not a write. Carry every thread in the existing note
 forward, or state explicitly in the new note that it was deliberately closed. Never drop a thread
@@ -206,12 +209,11 @@ one left off. Cover, briefly:
 
 Keep it tight — this is a working note for the next session, not a report for a reader.
 
-## 4. Exclude the note and record wrap-up
+## 4. Exclude the note
 
-After successfully writing the note, run the helper with `exclude RESUME-PROMPT.md` from the
-project root and relay its line. `not-git` is a successful result outside a Git repository.
-After exclusion succeeds, run the helper with `mark-wrapped --note "<absolute note path>"`.
-Use its result as evidence and never write the marker by hand.
+After successfully writing the note in this run, run the helper with `exclude RESUME-PROMPT.md`
+from the project root and relay its line. An `excluded=` line confirms exclusion. A result of
+`not-git` leaves wrap-up incomplete.
 
 ## 5. Run any handoff check the user's instructions require
 
@@ -220,10 +222,21 @@ wrap-up — a cold read, or a review by another agent or engine — run it now, 
 in step 3, fix what it finds, and say in one line what ran. If their instructions allow skipping it,
 say "skipped" and why. If their instructions say nothing about it, say "no handoff check configured".
 
-## 6. Tell the user to clear
+## 6. Record wrap-up and tell the user whether to clear
 
-End with exactly one of the following lines. Use the success line only if the note, exclusion
-and marker succeeded, and any lesson filing has no unresolved stop.
+After exclusion is confirmed and any required handoff check has run, read the note's first line
+and check it against the format in step 3 and the version and commit from this run's stamp. If
+it matches, run the helper with `mark-wrapped --note "<absolute note path>"` from the project
+root. A `marked=` line confirms the marker. Always let the helper write it.
+
+End with exactly one of the following lines. Use the success line only when all of these
+conditions hold in this run.
+
+- `git-facts` and `stamp` succeeded.
+- The note was written and its first line matches the stamp.
+- `exclude` printed `excluded=` and `mark-wrapped` printed `marked=`.
+- Any required handoff check ran.
+- Lesson filing, when on, had no unresolved stop.
 
 **Wrapped up: run /clear now.**
 

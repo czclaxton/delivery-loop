@@ -41,9 +41,15 @@ Try “Add a subtotal to the invoice preview and check an empty invoice.” The 
 
 The agent cannot see your conversation. Give it **Objective**, **Files**, **Interfaces**, **Constraints** and **Verification**, in order, covering the change, paths, contracts, limits and commands that demonstrate success.
 
-Session start automatically supplies the orchestration workflow, release stamp, helper, engine availability and settings. For requests that change project files, the session loads the orchestration skill, delegates implementation and gets a closing review. The Stop hook blocks once per detected change fingerprint when it sees no closing review after the last recorded build or edit. If a dloop worker's Bash hook supplies its agent type, a guard denies listed Git and GitHub write commands.
+Session start automatically supplies the orchestration workflow, release stamp, helper, engine availability and settings. For requests that change project files, the session loads the orchestration skill, delegates implementation and gets a closing review. The Stop hook ties the closing review to the observed project state and blocks once for an unreviewed change while that state persists. If a dloop worker's Bash hook supplies its agent type, a guard denies listed Git and GitHub write commands.
 
 The orchestration skill routes available Codex and Grok runs through the adapter. Project or user instructions can guide engine selection. [External engines](skills/orchestration/SKILL.md#external-engines)
+
+### Engine limits
+
+On Windows, cancellation by the host can leave engine grandchildren running. The adapter attempts to terminate the process tree on its own timeout.
+
+`status=ok` means the engine exited zero and wrote a non-empty output file. That file can contain an authentication or refusal message.
 
 For updates, refresh the marketplace first and then the plugin.
 

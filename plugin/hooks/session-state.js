@@ -21,8 +21,33 @@ function isProcessFile(file, project) {
     : relative === 'RESUME-PROMPT.md' || relative === 'PLAN.md';
 }
 
+function hashWorktreeFile(digest, file, buffer) {
+  const info = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (info?.isSymbolicLink()) {
+    digest.update(JSON.stringify(['link', fs.readlinkSync(file)]));
+  } else if (info?.isFile()) {
+    const contents = createHash('sha256');
+    const fd = fs.openSync(file, 'r');
+    try {
+      let bytes;
+      while ((bytes = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+        contents.update(buffer.subarray(0, bytes));
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    digest.update(JSON.stringify(['file', info.mode, contents.digest('hex')]));
+  } else {
+    digest.update(info ? 'other' : 'missing');
+  }
+}
+
+const cleanHash = hash('');
+
 function snapshot(project) {
-  if (!state.insideGit(project)) return { inside: false, head: '', status_hash: hash('') };
+  if (!state.insideGit(project)) {
+    return { inside: false, head: '', status_hash: cleanHash, content_hash: cleanHash };
+  }
   const root = state.gitText(project, 'rev-parse', '--show-toplevel');
   const result = state.git(root, 'status', '--porcelain', '-z', '--untracked-files=all');
   if (result.status !== 0) throw new Error('git status failed');
@@ -35,26 +60,42 @@ function snapshot(project) {
   }
   const records = result.output.split('\0');
   const included = [];
+  const changedPaths = new Set();
+  let staged = false;
+  const relevant = name => !ignored.has(name) && !isProcessFile(name, root)
+    && !isProcessFile(path.resolve(root, name), project);
   for (let i = 0; i < records.length && records[i]; i++) {
     const record = records[i];
     const file = record.slice(3);
     const original = /[RC]/.test(record.slice(0, 2)) ? records[++i] : null;
-    const relevant = name => !ignored.has(name) && !isProcessFile(name, root)
-      && !isProcessFile(path.resolve(root, name), project);
     if (relevant(file) || (original && relevant(original))) {
       included.push(record);
       if (original) included.push(original);
+      if (relevant(file)) changedPaths.add(file);
+      if (original && relevant(original)) changedPaths.add(original);
+      staged ||= ![' ', '?'].includes(record[0]);
     }
   }
-  return { inside: true, head: state.gitHead(root), status_hash: hash(included.join('\0')) };
+  const digest = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  for (const file of [...changedPaths].sort()) {
+    digest.update(JSON.stringify(file));
+    hashWorktreeFile(digest, path.resolve(root, file), buffer);
+  }
+  if (staged) {
+    const index = state.git(root, 'ls-files', '--stage', '-z');
+    if (index.status !== 0) throw new Error('git index inspection failed');
+    for (const entry of index.output.split('\0')) {
+      if (changedPaths.has(entry.slice(entry.indexOf('\t') + 1))) digest.update(entry + '\0');
+    }
+  }
+  return { inside: true, head: state.gitHead(root),
+    status_hash: hash(included.join('\0')), content_hash: digest.digest('hex') };
 }
 
-function recordBaseline(config, id, project) {
-  const file = sessionFile(config, id);
-  if (fs.existsSync(file)) return;
-  const { head, status_hash } = snapshot(project);
+function saveBaseline(file, { head, status_hash, content_hash }) {
   try {
-    state.writeJson(file, { head, status_hash }, { ifAbsent: true });
+    state.writeJson(file, { head, status_hash, content_hash }, { ifAbsent: true });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
@@ -71,4 +112,4 @@ function logHookError(config, hook, error) {
   }
 }
 
-module.exports = { hash, sessionFile, isProcessFile, snapshot, recordBaseline, logHookError };
+module.exports = { hash, cleanHash, sessionFile, isProcessFile, snapshot, saveBaseline, logHookError };

@@ -32,24 +32,42 @@ function checkRun(result, status, exit, adapterExit = status === 'ok' ? 0 : 1) {
 
 test('detect uses PATH shims, reuses a fresh cache and reports unavailable engines', t => {
   const f = setup(t);
-  const result = f.invoke('detect');
+  const override = path.join(f.temporary, 'another profile');
+  const result = f.invoke('detect', '--config-dir', override);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     codex: { available: true, version: 'codex fake' },
     grok: { available: true, version: 'grok fake' },
   });
   assert.deepEqual(f.argv().map(call => call.args), [['--version'], ['--version']]);
+  assert.ok(!fs.existsSync(path.join(f.config, 'dloop', 'engines.json')));
   const pathKey = Object.keys(f.env).find(key => key.toUpperCase() === 'PATH');
   f.env[pathKey] = f.project;
-  assert.equal(f.invoke('detect').stdout, result.stdout);
+  assert.equal(f.invoke('detect', '--config-dir', override).stdout, result.stdout);
   assert.equal(f.argv().length, 2);
-  const cache = path.join(f.config, 'dloop', 'engines.json');
+  const cache = path.join(override, 'dloop', 'engines.json');
   const old = new Date(Date.now() - 13 * 60 * 60 * 1000);
   fs.utimesSync(cache, old, old);
-  assert.deepEqual(JSON.parse(f.invoke('detect').stdout), {
+  assert.deepEqual(JSON.parse(f.invoke('detect', '--config-dir', override).stdout), {
     codex: { available: false, version: null }, grok: { available: false, version: null },
   });
   checkRun(f.run('codex', 'build'), 'unavailable', 127);
+});
+
+test('batch shim rejects command metacharacters and prints an ENGINE failure line', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const f = setup(t);
+  for (const value of ['x^', 'x&', 'x|', 'x<', 'x>', 'x%', 'x"']) {
+    const result = f.run('codex', 'build', '--model', value);
+    checkRun(result, 'failed', 2, 2);
+    assert.match(result.stderr, /batch shim arguments cannot contain/);
+  }
+  const caretDir = path.join(f.project, 'end^');
+  fs.mkdirSync(caretDir);
+  checkRun(f.invoke('run', '--engine', 'codex', '--role', 'build',
+    '--cwd', caretDir, '--brief', f.brief, '--out', f.out), 'failed', 2, 2);
+  assert.ok(!fs.existsSync(f.log));
 });
 
 test('Codex routes stdin and scope and honors settings, overrides and opt-in web', t => {
@@ -98,6 +116,13 @@ test('failure and empty output cannot look successful when an earlier report exi
     f.env.DLOOP_FAKE = 'fail';
     checkRun(f.run(engine, 'review'), 'failed', 7);
   }
+});
+
+test('zero exit with a non-empty diagnostic still reports ok', t => {
+  const f = setup(t);
+  f.env.DLOOP_FAKE = 'diagnostic';
+  checkRun(f.run('codex', 'review'), 'ok', 0);
+  assert.equal(fs.readFileSync(f.out, 'utf8'), 'not signed in');
 });
 
 test('a run reports timeout promptly even when Windows refuses taskkill', t => {

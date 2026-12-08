@@ -4,9 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const paths = require('../scripts/lib/paths');
-const { stamp, markerPath } = require('../scripts/lib/state');
+const { stamp, pluginRoot, markerPath } = require('../scripts/lib/state');
 const { engineLine } = require('../scripts/dloop-engine');
-const { recordBaseline, logHookError } = require('./session-state');
+const { sessionFile, snapshot, saveBaseline, logHookError } = require('./session-state');
 
 const contract = 'This session is the dloop orchestrator. Before any request that will change project files, ' +
   'load the `dloop:orchestration` skill and follow it: you plan and judge; implementation goes to ' +
@@ -26,10 +26,14 @@ function quotedPath(file) {
 function start(input) {
   const config = paths.configDir({ transcriptPath: input.transcript_path });
   const project = input.cwd || process.cwd();
+  const helperPath = quotedPath(path.join(pluginRoot, 'scripts', 'dloop-state.js'));
+  const configArg = quotedPath(config);
+  const helper = (script, profile) => `dloop helper: node ${script} --config-dir ${profile}`;
   const release = stamp(config);
   if (input.session_id !== undefined) {
     try {
-      recordBaseline(config, input.session_id, project);
+      const file = sessionFile(config, input.session_id);
+      if (!fs.existsSync(file)) saveBaseline(file, snapshot(project));
     } catch (error) {
       logHookError(config, 'SessionStart', error);
     }
@@ -40,19 +44,17 @@ function start(input) {
     try {
       fs.unlinkSync(markerPath(config, project));
     } catch (error) {
-      warning = clearWarning;
-      if (error.code !== 'ENOENT') logHookError(config, 'SessionStart', error);
+      if (error.code === 'ENOENT') warning = clearWarning;
+      else logHookError(config, 'SessionStart', error);
     }
   }
 
-  const core = [
-    `dloop ${release.dloop_version} (${release.plugin_commit}) · config ${config}`,
-    contract,
-    `dloop helper: node ${quotedPath(path.join(release.plugin_root, 'scripts', 'dloop-state.js'))} ` +
-      `--config-dir ${quotedPath(config)}`,
-    engineLine(config),
-    `settings=${JSON.stringify(release.settings)}`,
-  ];
+  let engine;
+  try {
+    engine = engineLine(config);
+  } catch (error) {
+    logHookError(config, 'SessionStart', error);
+  }
   const testing = fs.existsSync(paths.testingPointer(config))
     ? [testingMessage, 'Lesson-filing script path: ' +
         quotedPath(path.join(release.plugin_root, 'scripts', 'file-lesson-records.js'))]
@@ -63,12 +65,31 @@ function start(input) {
   } catch {
     // Version drift must not prevent the rest of the context from loading.
   }
-  const context = [...core, notice, ...testing, warning].filter(Boolean).join('\n\n');
-  if (context.length <= 2000) return context;
-  const essential = [...core, ...testing, warning].filter(Boolean).join('\n\n');
-  if (essential.length <= 2000) return essential;
-  const suffix = warning ? `\n\n${warning}` : '';
-  return essential.slice(0, 1999 - suffix.length) + '…' + suffix;
+  const stampLine = `dloop ${release.dloop_version} (${release.plugin_commit})`;
+  const maxContext = 2000;
+  const roomForHelper = maxContext - stampLine.length - contract.length - 4;
+  const helperLine = [
+    helper(helperPath, configArg),
+    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', configArg),
+    helper(helperPath, '"$CLAUDE_CONFIG_DIR"'),
+    helper('"$CLAUDE_PLUGIN_ROOT/scripts/dloop-state.js"', '"$CLAUDE_CONFIG_DIR"'),
+  ].find(line => line.length <= roomForHelper);
+  const core = [stampLine, contract, helperLine];
+  const configLabel = ` · config ${config}`;
+  let remaining = maxContext - core.join('\n\n').length;
+  if (configLabel.length <= remaining) {
+    core[0] += configLabel;
+    remaining -= configLabel.length;
+  }
+  const optional = [engine, `settings=${JSON.stringify(release.settings)}`, notice, testing.join('\n\n'), warning];
+  const included = [];
+  for (const index of [4, 0, 1, 3, 2]) {
+    const section = optional[index];
+    if (!section || section.length + 2 > remaining) continue;
+    remaining -= section.length + 2;
+    included[index] = section;
+  }
+  return [...core, ...included].filter(Boolean).join('\n\n');
 }
 
 let input;

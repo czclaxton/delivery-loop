@@ -8,15 +8,13 @@ const paths = require('../scripts/lib/paths');
 const lanes = /^(?:dloop:)?(?:routine|complex|critical|reviewer)$/;
 const gitWrites = new Set(['commit', 'push', 'merge', 'rebase', 'reset', 'tag', 'cherry-pick', 'revert', 'am']);
 const ghWrites = new Set(['create', 'merge', 'close']);
-const gitGlobalValues = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']);
-const shellPrefixes = new Set(['command', 'exec', 'env', 'sudo', 'then', 'do', 'else', 'if', '!', 'time']);
+const gitGlobalValues = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']);
 
-function writingGit(words) {
-  let i = 0;
-  while (shellPrefixes.has(words[i]) || /^[a-z_][a-z0-9_]*=/i.test(words[i] || '')) i++;
-  const tool = words[i++]?.split(/[\\/]/).at(-1).replace(/\.exe$/i, '').toLowerCase();
+const executableName = word => word.split(/[\\/]/).at(-1).replace(/\.exe$/, '');
+
+function writingGit(tool, words, i) {
   if (tool === 'gh') {
-    if (words[i] === '-R' || words[i] === '--repo') i += 2;
+    if (words[i] === '-r' || words[i] === '--repo') i += 2;
     return words[i] === 'pr' && ghWrites.has(words[i + 1]);
   }
   if (tool !== 'git') return false;
@@ -24,9 +22,25 @@ function writingGit(words) {
   const subcommand = words[i++];
   const flags = words.slice(i);
   return gitWrites.has(subcommand) ||
-    (subcommand === 'checkout' && flags.some(flag => /^-[bB]$/.test(flag))) ||
-    (subcommand === 'switch' && flags.some(flag => /^-[cC]$|^--(?:force-)?create(?:=|$)/.test(flag))) ||
-    (subcommand === 'branch' && flags.some(flag => /^-[dD]$|^--delete$/.test(flag)));
+    (subcommand === 'checkout' && flags.includes('-b')) ||
+    (subcommand === 'switch' && flags.some(flag => /^-c$|^--(?:force-)?create(?:=|$)/.test(flag))) ||
+    (subcommand === 'branch' && flags.some(flag => /^-d$|^--delete$/.test(flag)));
+}
+
+function writesInWords(words) {
+  const lower = words.map(word => word.toLowerCase());
+  return lower.some((word, index) => {
+    const tool = executableName(word);
+    if (writingGit(tool, lower, index + 1)) return true;
+    const commandFlag = {
+      bash: /^-[a-z]*c[a-z]*$/, sh: /^-[a-z]*c[a-z]*$/,
+      powershell: /^-(?:c|command)$/, pwsh: /^-(?:c|command)$/,
+      cmd: /^\/[ck]$/,
+    }[tool];
+    if (!(commandFlag instanceof RegExp)) return false;
+    const flag = lower.findIndex((arg, position) => position > index && commandFlag.test(arg));
+    return flag !== -1 && words[flag + 1] !== undefined && isWritingCommand(words[flag + 1]);
+  });
 }
 
 function isWritingCommand(command) {
@@ -36,13 +50,13 @@ function isWritingCommand(command) {
   let words = [];
   for (const token of tokens) {
     if (/^(?:\$\(|[;&|()\n])$/.test(token)) {
-      if (writingGit(words)) return true;
+      if (writesInWords(words)) return true;
       words = [];
     } else {
       words.push(token.replace(/^(['"])([\s\S]*)\1$/, '$2'));
     }
   }
-  return writingGit(words);
+  return writesInWords(words);
 }
 
 function logSample(input) {

@@ -17,7 +17,7 @@
  * next restart, which is precisely when a naive two-way check reports "up to
  * date" while the session keeps executing old code.
  *
- * Never blocks. The hook runs on every session start with a 10s timeout, so
+ * Never blocks. The hook runs on every session start with a short timeout, so
  * nothing here waits on a network round trip: git-sourced marketplaces are
  * checked by a detached background process that writes a cache file, and this
  * run reports whatever the cache already held. The practical effect is that

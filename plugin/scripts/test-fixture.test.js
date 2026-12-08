@@ -61,6 +61,7 @@ if (process.env.DLOOP_ARGS) fs.appendFileSync(process.env.DLOOP_ARGS, JSON.strin
 if (mode === 'slow-version' || mode === 'timeout') process.chdir(require('node:os').tmpdir());
 if (args[0] === '--version') {
   if (mode === 'slow-version') setTimeout(() => console.log(engine + ' fake'), 6000);
+  else if (mode === 'delay-version') setTimeout(() => console.log(engine + ' fake'), 700);
   else console.log(engine + ' fake');
 } else if (mode === 'fail') {
   process.exitCode = 7;
@@ -71,6 +72,8 @@ if (args[0] === '--version') {
   setTimeout(() => {}, 30000);
 } else if (mode === 'timeout') {
   setTimeout(() => {}, 3000);
+} else if (mode === 'diagnostic') {
+  fs.writeFileSync(args[args.indexOf('-o') + 1], 'not signed in');
 } else if (mode !== 'empty') {
   if (engine === 'codex') fs.writeFileSync(args[args.indexOf('-o') + 1], fs.readFileSync(0));
   else if (mode === 'raw') process.stdout.write('plain response');

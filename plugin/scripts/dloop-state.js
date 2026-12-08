@@ -65,17 +65,26 @@ function exclude(project, relative) {
 }
 
 function markWrapped(config, project, note) {
+  const expected = path.resolve(project, 'RESUME-PROMPT.md');
+  if (path.relative(expected, note) !== '') throw new Error('note must be the project-root RESUME-PROMPT.md');
+  note = expected;
   let info;
   try {
-    info = fs.statSync(note);
+    info = fs.lstatSync(note);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('note missing');
     throw error;
   }
   if (!info.isFile()) throw new Error('note missing');
-  if (info.size === 0 || !fs.readFileSync(note, 'utf8').trim()) throw new Error('note empty');
+  const contents = fs.readFileSync(note, 'utf8');
+  if (!contents.trim()) throw new Error('note empty');
+  const firstLine = contents.split(/\r?\n/, 1)[0];
+  const prefix = `dloop ${state.manifest.version}`;
+  if (!firstLine.startsWith(prefix) || (firstLine.length > prefix.length && !/\s/.test(firstLine[prefix.length]))) {
+    throw new Error('note must start with the running dloop version');
+  }
   const now = Date.now();
-  if (info.mtimeMs < now - 30 * 60 * 1000 || info.mtimeMs > now) throw new Error('note stale');
+  if (info.mtimeMs < now - 30 * 60 * 1000 || info.mtimeMs > now + 2 * 60 * 1000) throw new Error('note stale');
   const file = state.markerPath(config, project);
   state.writeJson(file, {
     wrapped_up_at: new Date(now).toISOString(),

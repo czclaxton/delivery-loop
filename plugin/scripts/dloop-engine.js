@@ -2,13 +2,15 @@
 'use strict';
 
 const { spawn, spawnSync } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const paths = require('./lib/paths');
-const { settings, writeJson } = require('./lib/state');
+const { readOptional, settings, writeJson } = require('./lib/state');
 
 const engines = ['codex', 'grok'];
 const cacheLifetime = 12 * 60 * 60 * 1000;
+const lockLifetime = 30 * 1000;
 const windows = process.platform === 'win32';
 const unavailable = () => ({ available: false, version: null });
 
@@ -39,8 +41,8 @@ function invocation(file, args) {
   // cmd expands percent variables even within quotes. Reject values that cannot
   // travel literally through a batch shim and keep delayed expansion disabled.
   const words = [file, ...args];
-  if (words.some(word => /[%"\r\n]/.test(word))) {
-    throw new UsageError('batch shim arguments cannot contain percent signs, quotes or newlines');
+  if (words.some(word => /[%"^&|<>\r\n]/.test(word))) {
+    throw new UsageError('batch shim arguments cannot contain %, ", ^, &, |, <, > or newlines');
   }
   return {
     file: process.env.ComSpec || 'cmd.exe',
@@ -155,6 +157,36 @@ async function probe(engine) {
 }
 
 const cacheFile = config => path.join(paths.stateDir(config), 'engines.json');
+const lockFile = config => path.join(paths.stateDir(config), 'engines.lock');
+
+function releaseLock(file, token) {
+  try {
+    if (readOptional(file) === token) fs.unlinkSync(file);
+  } catch {
+    // A lock left behind can be reclaimed after 30 seconds.
+  }
+}
+
+function claimLock(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const token = randomUUID();
+  const create = () => fs.writeFileSync(file, token, { flag: 'wx' });
+  try {
+    create();
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const age = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (age !== undefined && Date.now() - age < lockLifetime) return null;
+    try {
+      if (age !== undefined && fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs === age) fs.unlinkSync(file);
+      create();
+    } catch (retryError) {
+      if (['EEXIST', 'ENOENT'].includes(retryError.code)) return null;
+      throw retryError;
+    }
+  }
+  return token;
+}
 
 function cachedEngines(config) {
   try {
@@ -179,24 +211,37 @@ async function detect(config) {
 
 function engineLine(config) {
   let cached = cachedEngines(config);
-  if (!cached) {
-    // First session in this profile: check now (bounded) so the line is a reading, not a guess.
-    spawnSync(process.execPath, [__filename, 'detect'], {
-      env: { ...process.env, CLAUDE_CONFIG_DIR: config }, stdio: 'ignore', windowsHide: true, timeout: 8000,
-    });
-    cached = cachedEngines(config);
+  if (!cached || cached.age >= cacheLifetime) {
+    const file = lockFile(config);
+    const token = claimLock(file);
+    if (token) {
+      const args = [__filename, 'detect', '--config-dir', config];
+      const options = {
+        env: { ...process.env, DLOOP_ENGINE_LOCK_TOKEN: token }, stdio: 'ignore', windowsHide: true,
+      };
+      try {
+        const refreshed = cachedEngines(config);
+        if (refreshed && refreshed.age < cacheLifetime) {
+          cached = refreshed;
+          releaseLock(file, token);
+        } else if (!cached) {
+          spawnSync(process.execPath, args, { ...options, timeout: 8000 });
+          releaseLock(file, token);
+          cached = cachedEngines(config);
+        } else {
+          const child = spawn(process.execPath, args, { ...options, detached: true });
+          child.on('error', () => releaseLock(file, token));
+          child.unref();
+        }
+      } catch (error) {
+        releaseLock(file, token);
+        throw error;
+      }
+    }
   }
-  if (cached && cached.age >= cacheLifetime) {
-    const child = spawn(process.execPath, [__filename, 'detect'], {
-      env: { ...process.env, CLAUDE_CONFIG_DIR: config },
-      detached: true, stdio: 'ignore', windowsHide: true,
-    });
-    child.on('error', () => {});
-    child.unref();
-  }
   if (!cached) {
-    return 'Engines: not checked yet (detection running now; run `node "' + __filename.replace(/\\/g, '/') +
-      '" detect` for a reading)';
+    return 'Engines: not checked yet (run `node "' + __filename.replace(/\\/g, '/') +
+      '" detect --config-dir "' + config.replace(/\\/g, '/') + '"` for a reading)';
   }
   return 'Engines: ' + engines.map(engine => {
     const info = cached?.data[engine];
@@ -249,6 +294,7 @@ function engineArgs({ engine, role, cwd, brief, out, model, effort, web }) {
       '--sandbox', role === 'build' ? 'workspace-write' : 'read-only',
       '--skip-git-repo-check', '-C', cwd, '-o', out, '-'];
   }
+  // xAI exposes glob through list_dir.
   const tools = ['read_file', 'grep', 'list_dir'];
   if (web) tools.push('web_fetch', 'web_search');
   return ['--prompt-file', brief, '--cwd', cwd, '--output-format', 'json',
@@ -286,10 +332,10 @@ async function run(options) {
       `secs=${((Date.now() - start) / 1000).toFixed(3)} out=${out}\n`);
     return status === 'ok' ? 0 : 1;
   };
-  const file = executable(engine);
-  if (!file) return report('unavailable', 127);
-  const command = invocation(file, engineArgs(options));
   try {
+    const file = executable(engine);
+    if (!file) return report('unavailable', 127);
+    const command = invocation(file, engineArgs(options));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('cwd must be a directory');
     prepareOutput(brief, out);
     const input = engine === 'codex' ? fs.readFileSync(brief) : undefined;
@@ -306,17 +352,30 @@ async function run(options) {
     return report(output?.isFile() && output.size > 0 ? 'ok' : 'empty', 0);
   } catch (error) {
     process.stderr.write(`ERROR: ${error.message.replace(/[\r\n]/g, ' ')}\n`);
-    return report('failed', 1);
+    const exit = error instanceof UsageError ? 2 : 1;
+    report('failed', exit);
+    return exit;
   }
 }
 
 async function main([verb, ...args]) {
-  if (verb === 'detect' && !args.length) {
-    process.stdout.write(`${JSON.stringify(await detect(paths.configDir()))}\n`);
-    return 0;
+  if (verb === 'detect') {
+    if (args.length && (args.length !== 2 || args[0] !== '--config-dir' || !paths.absolutePath(args[1]))) {
+      throw new UsageError('detect takes only --config-dir <abs>');
+    }
+    const config = args[1] || paths.configDir();
+    const token = process.env.DLOOP_ENGINE_LOCK_TOKEN;
+    const file = lockFile(config);
+    if (token && readOptional(file) !== token) return 0;
+    try {
+      process.stdout.write(`${JSON.stringify(await detect(config))}\n`);
+      return 0;
+    } finally {
+      if (token) releaseLock(file, token);
+    }
   }
   if (verb === 'run') return run(runOptions(args));
-  throw new UsageError('usage: dloop-engine.js detect | run --engine <engine> --role <role> --cwd <abs> --brief <abs> --out <abs>');
+  throw new UsageError('usage: dloop-engine.js detect [--config-dir <abs>] | run --engine <engine> --role <role> --cwd <abs> --brief <abs> --out <abs>');
 }
 
 if (require.main === module) {

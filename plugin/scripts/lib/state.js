@@ -20,7 +20,7 @@ function settings(env = process.env) {
 
 function git(cwd, ...args) {
   const result = spawnSync('git', ['--no-optional-locks', '-C', cwd, ...args], {
-    encoding: 'utf8', timeout: 3000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+    encoding: 'utf8', timeout: 1500, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     env: { ...process.env, LC_ALL: 'C' },
   });
   if (result.error) throw result.error;
@@ -78,10 +78,27 @@ function readOptional(file) {
 function writeJson(file, data, { ifAbsent = false } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
+  const contents = `${JSON.stringify(data)}\n`;
   try {
-    fs.writeFileSync(temporary, `${JSON.stringify(data)}\n`, { flag: 'wx' });
-    if (ifAbsent) fs.linkSync(temporary, file);
-    else fs.renameSync(temporary, file);
+    fs.writeFileSync(temporary, contents, { flag: 'wx' });
+    if (!ifAbsent) {
+      fs.renameSync(temporary, file);
+      return;
+    }
+    try {
+      fs.linkSync(temporary, file);
+    } catch (error) {
+      if (error.code === 'EEXIST') throw error;
+      const fd = fs.openSync(file, 'wx');
+      try {
+        fs.writeFileSync(fd, contents);
+      } catch (writeError) {
+        fs.closeSync(fd);
+        fs.unlinkSync(file);
+        throw writeError;
+      }
+      fs.closeSync(fd);
+    }
   } finally {
     fs.rmSync(temporary, { force: true });
   }
