@@ -1,4 +1,4 @@
-import {app,BrowserWindow,dialog,ipcMain,Menu,protocol,session,Tray} from 'electron';
+import {app,BrowserWindow,dialog,ipcMain,Menu,protocol,screen,session,Tray} from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {HelperHost} from './helper-host';
@@ -16,6 +16,10 @@ import {startupFailure,windowCheck} from './startup.mjs';
 const entry='app://deliveryloop/index.html';
 const qualify=process.env.DELIVERY_LOOP_QUALIFY==='1';
 const repoOpens=qualify ? observeRepositoryOpens():()=>0;
+// Test runs only (qualify flag): windows never take focus or cover the screen, so unattended
+// gate runs do not interrupt the person at the computer. Opt out with DELIVERY_LOOP_QUIET_WINDOWS=0.
+const quietWindows=qualify && process.env.DELIVERY_LOOP_QUIET_WINDOWS!=='0';
+if (quietWindows) app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 protocol.registerSchemesAsPrivileged([{scheme:'app',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
 if (!app.requestSingleInstanceLock()) app.exit();
 else {
@@ -61,9 +65,12 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc,_perm,callback)=>callback(false));
     session.defaultSession.setPermissionCheckHandler(()=>false);
     Menu.setApplicationMenu(null);
-    win=new BrowserWindow({width:900,height:700,minWidth:560,minHeight:440,title,
+    const offScreen=quietWindows ? {show:false,focusable:false,skipTaskbar:true,
+      x:Math.min(...screen.getAllDisplays().map(d=>d.bounds.x))-3000,y:0} : {};
+    win=new BrowserWindow({width:900,height:700,minWidth:560,minHeight:440,title,...offScreen,
       autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false,
-        preload:path.join(__dirname,'preload.js')}});
+        backgroundThrottling:!quietWindows,preload:path.join(__dirname,'preload.js')}});
+    if (quietWindows) win.once('ready-to-show',()=>{ if (!win.isDestroyed()) win.showInactive(); });
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',e=>e.preventDefault());
     win.webContents.on('will-frame-navigate',e=>e.preventDefault());
@@ -80,7 +87,7 @@ else {
       if (!win.isDestroyed() && !win.webContents.isCrashed() && validateWire('talk.delta',frame).ok)
         win.webContents.send('talk.delta',frame);
     },{mainIdentity:()=>native.identity(process.pid),sweep:async previous=>sweepRetained(previous,native.inspectRetained)});
-    actions=windowLifecycle(win,()=>quitting || host.busy(),()=>app.quit());
+    actions=windowLifecycle(win,()=>quitting || host.busy(),()=>app.quit(),quietWindows);
     if (qualify) Object.defineProperty(globalThis,'__dlQualify',{value:Object.freeze({...host.qualification(),
       trayOpen:actions.open,trayQuit:actions.quit,windowClose:()=>win.close()})});
     const invoke=(channel:string,handler:(message:any)=>any)=>{
@@ -122,5 +129,6 @@ else {
       await win.loadURL(entry);
       void host.start();
     }
-  }).catch(error=>startupFailure(error,(title,text)=>dialog.showErrorBox(title,text),code=>app.exit(code)));
+  }).catch(error=>startupFailure(error,(title,text)=>quietWindows ? process.stderr.write(title+': '+text+'\n') : dialog.showErrorBox(title,text),
+    code=>app.exit(code)));
 }
