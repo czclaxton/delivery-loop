@@ -40,9 +40,9 @@ test('raw header/table/label/heading values, field ownership, first action, 15 l
   await f.note('Dev/project',lines.join('\r\n'));
   const at=async delta=>(await f.list({now:+mtime+delta})).rows[0];
   const html=article(await at(14*day));
-  expect(html).toContain('<dd>14 days</dd>');
+  expect(html).toContain('>14 days</span>');
   expect(html).not.toContain('Stale');
-  expect(article(await at(14*day+1))).toContain('14 days · Stale');
+  expect(article(await at(14*day+1))).toMatch(/>14 days<\/span><span[^>]*>Stale<\/span>/);
   expect(section(html,'Last updated')).toContain(' 2025-05-14 (review) ');
   expect(section(html,'Last updated')).toContain('differs from the local file modification date');
   expect(section(html,'Current phase')).toContain('  *Draft*  v2  ');
@@ -74,6 +74,7 @@ test('dated subtrees and fences miss, only Next action previews 40 source lines'
   const html=listHtml(await f.list());
   const action=section(html,'Next action');
   expect(action).toContain('No explicit entry found');
+  expect(action).toContain('<figcaption>First 40 lines of RESUME-PROMPT.md</figcaption>');
   expect(action.match(/RESUME-PROMPT\.md · line /g)).toHaveLength(40);
   expect(action).toContain('Prose 40');
   expect(html).not.toContain('Prose 41');

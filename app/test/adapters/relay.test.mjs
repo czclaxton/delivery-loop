@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {transformSync} from 'esbuild';
+import {buildSync} from 'esbuild';
+import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import {matches,matchesLiteral} from '../../src/shared/check-fixture.mjs';
@@ -179,8 +180,11 @@ test('unasked sandbox failure can precede one approved retry with independently 
 });
 
 function decisionRows() {
-  const source=fs.readFileSync(new URL('../../src/window/decision-rows.tsx',import.meta.url),'utf8');
-  const {code}=transformSync(source,{loader:'tsx',jsx:'automatic',format:'cjs'});
+  // Bundle the component with its local imports (text helpers, CSS module class names); React stays external.
+  const {outputFiles}=buildSync({entryPoints:[fileURLToPath(new URL('../../src/window/decision-rows.tsx',import.meta.url))],
+    bundle:true,write:false,format:'cjs',platform:'node',jsx:'automatic',outdir:'out',
+    external:['react','react-dom','react/jsx-runtime'],loader:{'.css':'local-css'}});
+  const code=outputFiles.find(f=>f.path.endsWith('.js')).text;
   const mod={exports:{}};
   new Function('module','require',code)(mod,createRequire(import.meta.url));
   return mod.exports;
