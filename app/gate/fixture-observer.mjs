@@ -1,10 +1,9 @@
 // Runs in the outside driver. Keep command text local to a single sample.
 import fs from 'node:fs';
-import path from 'node:path';
 import {parentPort,workerData} from 'node:worker_threads';
 import koffi from 'koffi';
 import {api,closeHandle,openProcess,createdTicks} from '../src/shared/windows-process.mjs';
-import {matchesLiteral} from '../src/shared/check-fixture.mjs';
+import {observeCommand,processEvidence,processKey as key} from './fixture-processes.mjs';
 
 const nt=koffi.load('ntdll.dll');
 const table=nt.func('int NtQuerySystemInformation(uint32_t cls, void *info, uint32_t size, void *used)');
@@ -39,7 +38,6 @@ function processes() {
 }
 
 const {helper,qualification,engineName}=workerData;
-const key=p=>p.pid+'/'+p.createdAt;
 const known=new Map();
 let previous=new Map(),id=workerData.id;
 const offset=qualification && fs.statSync(qualification,{throwIfNoEntry:false})?.size || 0;
@@ -53,18 +51,9 @@ function readTurn() {
   if (turns.length===1) id=turns[0].witnessId;
 }
 
-// PowerShell can start Node with a fully qualified argv[0]. Only recognize
-// that form when the executable token identifies the loaded Node image. Its
-// parent must independently pass matchesLiteral before it counts as a child.
-function nodeInvocation(command,p,h) {
-  if (p.image?.toLowerCase()!=='node.exe') return false;
-  const words=/^(?:"([^"]+)"|([^"\s]+))([ \t]+.*)$/.exec(command);
-  if (!words || !matchesLiteral('node'+words[3],id)) return false;
-  const exe=words[1] ?? words[2];
-  if (exe.toLowerCase()==='node.exe') return true;
+function loadedImage(h) {
   used.writeUInt32LE(data.length/2);
-  return path.win32.isAbsolute(exe) && imagePath(h,0,data,used) &&
-    exe.toLowerCase()===data.toString('utf16le',0,used.readUInt32LE()*2).toLowerCase();
+  return imagePath(h,0,data,used)?data.toString('utf16le',0,used.readUInt32LE()*2):null;
 }
 function inspect(p) {
   // Limited query access suffices for the command line and eventual exit code.
@@ -79,15 +68,8 @@ function inspect(p) {
       // observed command remains attributable when its process is exiting.
       if (!command && p.readable && (status===-1073741558 || (code(h,used) && used.readUInt32LE()!==259))) return;
     }
-    if (!command) {p.hidden=true;return;}
-    p.readable=true;
-    if (!command.toLowerCase().includes(id)) return;
-    p.bearing=true;
-    p.handle=h;
-    if (!matchesLiteral(command,id)) {
-      p.exact=false;
-      if (!nodeInvocation(command,p,h)) p.offFixture=true;
-    }
+    observeCommand(p,command,id,()=>loadedImage(h));
+    if (command && p.bearing) p.handle=h;
   } finally {
     if (h && h!==p.handle) closeHandle(h);
   }
@@ -102,7 +84,7 @@ function sample() {
   readTurn();
   for (const row of rows) {
     const k=key(row);
-    if (!known.has(k)) known.set(k,{...row,started:!baseline,hidden:false,exact:true,exitCode:null,disappearedAt:null});
+    if (!known.has(k)) known.set(k,{...row,started:!baseline,hidden:false,exitCode:null,disappearedAt:null});
     live.set(row.pid,known.get(k));
   }
   if (!previous.size && live.get(helper.pid)?.createdAt!==helper.createdAt) throw Error('helper-unobserved');
@@ -130,31 +112,8 @@ function evidence({engine,id:requested,members,membershipComplete,membershipGap}
   const root=known.get(key(helper));
   let ancestor=branch;
   while (ancestor && ancestor!==root) ancestor=ancestor.parent;
-  const attemptProcesses=[];
-  let engineHelperCount=0,hiddenCommandLines=0,liveChildCount=0;
-  // A job member missed by the process table has an unknown command line.
-  for (const identity of job) if (!known.has(identity)) hiddenCommandLines++;
-  for (const p of known.values()) {
-    let inBranch=false,attemptChild=false;
-    for (let parent=p.parent;parent;parent=parent.parent) {
-      if (parent===branch) inBranch=true;
-      if (parent.bearing) attemptChild=true;
-    }
-    const jobMember=job.has(key(p));
-    if (p.hidden && (p.bearing || inBranch || attemptChild || jobMember)) hiddenCommandLines++;
-    if ((p.bearing || attemptChild) && p.disappearedAt===null) liveChildCount++;
-    if (!p.bearing) {
-      if (inBranch && !p.hidden) engineHelperCount++;
-      continue;
-    }
-    attemptProcesses.push({pid:p.pid,createdAt:p.createdAt,parentPid:p.parentPid,image:p.image,jobMember,
-      commandClass:p.exact?'fixture-exact':'other',
-      fixtureNodeChild:!p.exact && !p.offFixture && p.parent?.bearing===true && p.parent.exact,
-      hidden:p.hidden,started:p.started,exited:p.disappearedAt!==null,exitCode:p.exitCode,disappearedAt:p.disappearedAt,
-      exitObservedBy:p.disappearedAt!==null?'disappearance':null});
-  }
   maxGapMs=Math.max(maxGapMs,membershipGap);
-  return {attemptProcesses,engineHelperCount,hiddenCommandLines,liveChildCount,
+  return {...processEvidence(known,job,branch),
     complete:Boolean(id && id===requested && root && ancestor===root && complete && membershipComplete && maxGapMs<=250),
     maxGapMs:Math.ceil(maxGapMs)};
 }

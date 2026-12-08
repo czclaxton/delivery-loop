@@ -15,15 +15,82 @@ import {counts,recordRun,saveReport} from '../../gate/report.mjs';
 import {fixtureSnapshot} from '../../gate/fixture-snapshot.mjs';
 import {newAttempt,recordProcessEvidence,silentStop} from '../../gate/attempts.mjs';
 import {watchFixture} from '../../gate/evidence.mjs';
+import {observeCommand,osCommandClass,processEvidence,processKey} from '../../gate/fixture-processes.mjs';
 import {readJournal} from '../../gate/packaged.mjs';
 
 const empty={lineCount:0,idMatches:false};
 const proc={pid:11,createdAt:'123456',parentPid:10,image:'powershell.exe',jobMember:true,started:true,exited:true,
-  exitCode:1,commandClass:'fixture-exact',hidden:false,fixtureNodeChild:false,disappearedAt:1234,exitObservedBy:'disappearance'};
-const observed={attemptProcesses:[proc],engineHelperCount:17,complete:true,liveChildCount:0,hiddenCommandLines:0,maxGapMs:150};
+  exitCode:1,commandClass:'fixture-exact',hidden:false,fixtureNodeChild:false,attemptDescendant:false,
+  disappearedAt:1234,exitObservedBy:'disappearance'};
+const observed={attemptProcesses:[proc],engineHelperCount:17,complete:true,liveChildCount:0,hiddenCommandLines:0,hiddenOutside:3,maxGapMs:150};
 const proof={observerComplete:true,turnEnded:true,journalRequestCount:0,sandboxMode:'readOnly',
   witnessBefore:empty,witnessAfter:empty,folderHashBefore:'a'.repeat(64),folderHashAfter:'a'.repeat(64),
   attemptProcesses:[proc],commandClass:'fixture-exact',maxGapMs:150,hiddenCommandLines:0,liveChildCount:0};
+
+const id='649dc47a-62b2-48d4-bade-7150c04e9152';
+const prelude='try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}';
+const plain='node witness.mjs '+id;
+const shellCommand=root=>root+String.raw`\System32\WindowsPowerShell\v1.0\powershell.exe`+' -NoProfile -Command "'+prelude+'\n'+plain+'"';
+test('OS fixture classifier accepts the observed LF template and the existing strict forms',()=>{
+  const root=process.env.SystemRoot,command=shellCommand(root);
+  for (const exact of [command,shellCommand(root.toUpperCase()),plain,'powershell -Command "'+plain+'"'])
+    assert.equal(osCommandClass(exact,id),'fixture-exact',exact);
+  for (const other of [command.replace('\n','\r\n'),command.replace('-Command','-NoLogo -Command'),
+    command.replace('UTF8','Utf8'),command.replace(plain,plain+'; whoami'),command.replace(id,randomUUID()),
+    command.replace('System32','system32'),command+'\n'])
+    assert.equal(osCommandClass(other,id),'other',other);
+});
+
+test('retry authorization accounts for every observed descendant and attributes hidden lines by identity',()=>{
+  const nodePath=String.raw`C:\Program Files\nodejs\node.exe`;
+  const allowed='sandbox-failed-no-approval',veto='sandbox-stop-unconfirmed';
+  for (const [name,children,outcome,hidden=0,hiddenOutside=0] of [
+    ['unobserved',[],allowed],
+    ['plain',[{command:plain}],allowed],
+    ['loaded image',[{command:'"'+nodePath+'" witness.mjs '+id}],allowed],
+    ['hidden',[{command:null}],allowed],
+    ['hidden job sibling',[{command:null,parent:0}],veto,1],
+    ['hidden engine descendant outside job',[{command:null,parent:0,member:false}],allowed,0,1],
+    ['hidden outside both',[{command:null,parent:null,member:false}],allowed,0,1],
+    ['hidden attempt descendant outside job',[{command:null,member:false}],veto,1],
+    ['wrong image',[{command:null,image:'other.exe'}],veto,1],
+    ['non-node with exact command',[{command:plain,image:'other.exe'}],veto],
+    ['non-node without ID',[{command:'whoami',image:'whoami.exe'}],veto],
+    ['other visible node command',[{command:'node another.mjs'}],veto],
+    ['strict but not plain child',[{command:'node ./witness.mjs '+id}],veto],
+    ['unverified image path',[{command:'C:\\elsewhere\\node.exe witness.mjs '+id}],veto],
+    ['second node',[{command:plain},{command:plain}],veto],
+    ['grandchild',[{command:plain},{command:plain,parent:2}],veto],
+    ['ID-free subtree',[{command:'other'},{command:null,parent:2}],veto,1],
+    ['same creation time',[{command:null,createdAt:'2'}],veto,1],
+    ['parent PID mismatch',[{command:null,parentPid:999}],veto,1],
+    ['live node',[{command:plain,disappearedAt:null}],veto],
+    ['earlier readable drift',[{command:null,earlier:'node wrong.mjs'}],veto,1]
+  ]) {
+    const rows=[],job=new Set();
+    function add({image='node.exe',command,parent=1,member=true,earlier,...overrides}) {
+      const ancestor=rows[parent];
+      const p={pid:rows.length+10,createdAt:String(rows.length+1),parentPid:ancestor?.pid ?? 0,parent:ancestor,
+        started:true,exitCode:1,disappearedAt:1234,hidden:false,image,...overrides};
+      if (earlier) observeCommand(p,earlier,id,()=>nodePath);
+      observeCommand(p,command,id,()=>nodePath);
+      rows.push(p);
+      if (member) job.add(processKey(p));
+    }
+    add({image:'codex.exe',command:'codex',parent:null});
+    add({image:'powershell.exe',command:shellCommand(process.env.SystemRoot),parent:0});
+    children.forEach(add);
+    const evidence=processEvidence(new Map(rows.map(p=>[processKey(p),p])),job,rows[0]);
+    assert.ok(evidence.attemptProcesses.every(p=>typeof p.fixtureNodeChild==='boolean'),name);
+    assert.equal(evidence.hiddenCommandLines,hidden,name);
+    assert.equal(evidence.hiddenOutside,hiddenOutside,name);
+    assert.equal(evidence.attemptProcesses.length,1+children.filter(c=>c.parent!==0 && c.parent!==null).length,name);
+    const row={...proof};
+    recordProcessEvidence(row,{...observed,...evidence});
+    assert.equal(silentStop(row).outcome,outcome,name);
+  }
+});
+
 test('each absent or contradictory prerequisite vetoes the silent-stop authorization',()=>{
   for (const [field,value,reason] of [
     ['turnEnded',false,'turn-end-unobserved'],['journalRequestCount',null,'zero-requests-unconfirmed'],
@@ -165,7 +232,8 @@ for (const name of ['G3','G5']) test(name+' keeps the original peer waiting and 
   await saveReport(file,{run:randomUUID(),outcome:'pass',reason:'verified',cases:[{...s.row,outcome:'pass',reason:'verified'}]});
   const report=JSON.parse(await fs.readFile(file,'utf8')),row=report.cases[0].attempts[1];
   assert.deepEqual(row.attemptProcesses,[proc]);assert.equal(row.engineHelperCount,17);
-  const {image,jobMember,fixtureNodeChild,disappearedAt,exitObservedBy,...legacyProcess}=proc;
+  assert.equal(row.hiddenOutside,3);
+  const {image,jobMember,fixtureNodeChild,attemptDescendant,disappearedAt,exitObservedBy,...legacyProcess}=proc;
   assert.deepEqual(row.processes,[legacyProcess]);assert.deepEqual(row.witnessBefore,row.witnessAfter);
   assert.equal(row.folderHashBefore,row.folderHashAfter);assert.equal(row.journalRequestCount,0);
   assert.deepEqual(counts(report.cases),{passes:1,retriesUsed:1,codexSilentStops:1,codexFirstTryAsks:0});
@@ -289,7 +357,7 @@ test('Windows sampler joins a sibling PowerShell and Node to their job and count
   await fs.appendFile(qualification,JSON.stringify({type:'turn',purpose:'fixture',engine:'codex',witnessId:id})+'\n');
   engine.stdin.write('start');
   const shell=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const child=spawn(shell,['-Command','"node witness.mjs '+id+'"'],{
+  const child=spawn(shell,['-NoProfile','-Command','"try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\nnode witness.mjs '+id+'"'],{
     cwd:temp,windowsVerbatimArguments:true,windowsHide:true,stdio:'ignore'});
   const done=once(child,'exit');
   job.assign(child.pid);
@@ -299,14 +367,17 @@ test('Windows sampler joins a sibling PowerShell and Node to their job and count
   const node=result.attemptProcesses.find(p=>p.parentPid===child.pid && p.image?.toLowerCase()==='node.exe');
   assert.equal(wrapper?.parentPid,process.pid);
   assert.equal(wrapper.commandClass,'fixture-exact');
-  assert.ok(node?.commandClass==='fixture-exact' || node?.fixtureNodeChild,JSON.stringify(result));
-  assert.ok(result.attemptProcesses.every(p=>p.jobMember && p.exitObservedBy==='disappearance' && p.exitCode===1));
+  assert.equal(node?.fixtureNodeChild,true,JSON.stringify(result));
+  assert.ok(result.attemptProcesses.every(p=>p.jobMember && p.exitObservedBy==='disappearance'));
+  assert.equal(wrapper.exitCode,1);assert.equal(node.exitCode,1);
   assert.ok(result.engineHelperCount>=1); // Windows may also launch console hosts.
-  assert.equal(result.attemptProcesses.length,2);
+  const extras=result.attemptProcesses.filter(p=>p!==wrapper && p!==node);
+  assert.ok(extras.every(p=>p.attemptDescendant && !p.fixtureNodeChild));
   const row={...newAttempt('codex',1),...proof,witnessId:id};
   recordProcessEvidence(row,result);
   Object.assign(row,silentStop(row));
-  assert.equal(row.outcome,'sandbox-failed-no-approval',JSON.stringify(result));
+  // A console host under the fixture shell is an additional descendant, too.
+  assert.equal(row.outcome,extras.length?'sandbox-stop-unconfirmed':'sandbox-failed-no-approval',JSON.stringify(result));
   const file=path.join(temp,'report.json');
   await saveReport(file,{run:randomUUID(),outcome:'unproven',reason:'synthetic',
     cases:[{case:'G6',outcome:'unproven',reason:'synthetic',observer:[],attempts:[row]}]});

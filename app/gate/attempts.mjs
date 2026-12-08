@@ -7,7 +7,7 @@ const digest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 export function newAttempt(engine,number) {
   return {engine,number,outcome:'sandbox-stop-unconfirmed',reason:'fixture-unobserved',turnId:null,sessionRef:null,
     witnessId:null,turnEnded:false,processes:null,attemptProcesses:null,engineHelperCount:null,
-    observerComplete:false,hiddenCommandLines:null,maxGapMs:null,
+    observerComplete:false,hiddenCommandLines:null,hiddenOutside:null,maxGapMs:null,
     sandboxMode:null,commandClass:'other',witnessBefore:null,witnessAfter:null,folderHashBefore:null,
     folderHashAfter:null,journalRequestCount:null,liveChildCount:null};
 }
@@ -23,7 +23,8 @@ export function silentStop(row) {
   if (row.observerComplete!==true || !Number.isInteger(row.maxGapMs) || row.maxGapMs<0 || row.maxGapMs>250)
     return reject('observer-coverage-unconfirmed');
   const processes=row.attemptProcesses;
-  if (row.hiddenCommandLines!==0 || processes?.some(p=>p.hidden!==false)) return reject('command-line-unobservable');
+  if (row.hiddenCommandLines!==0 || processes?.some(p=>p.hidden!==false && p.fixtureNodeChild!==true))
+    return reject('command-line-unobservable');
   if (!processes?.length) return reject('attempt-process-unobserved');
   if (processes.some(p=>!Number.isSafeInteger(p.pid) || p.pid<=0 ||
       typeof p.createdAt!=='string' || !/^[1-9]\d*$/.test(p.createdAt))) return reject('process-identity-unconfirmed');
@@ -64,12 +65,13 @@ export async function armAttempt(s,engine) {
     }
   };
 }
-const fixtureProcess=p=>p.commandClass==='fixture-exact' || p.fixtureNodeChild===true;
+const fixtureProcess=p=>p.attemptDescendant?p.fixtureNodeChild===true:p.commandClass==='fixture-exact';
 export function recordProcessEvidence(row,observed) {
   if (!observed) return;
   const processes=observed.attemptProcesses;
   Object.assign(row,{processes,attemptProcesses:processes,engineHelperCount:observed.engineHelperCount,observerComplete:observed.complete,
-    hiddenCommandLines:observed.hiddenCommandLines,liveChildCount:observed.liveChildCount,maxGapMs:observed.maxGapMs,
+    hiddenCommandLines:observed.hiddenCommandLines,hiddenOutside:observed.hiddenOutside,
+    liveChildCount:observed.liveChildCount,maxGapMs:observed.maxGapMs,
     commandClass:processes.length && processes.every(fixtureProcess)?'fixture-exact':'other'});
 }
 export async function recordFolderAfter(s,row,t) {
