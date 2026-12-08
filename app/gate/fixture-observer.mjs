@@ -84,13 +84,26 @@ function sample() {
   previous=live;
   maxGapMs=Math.max(maxGapMs,performance.now()-now);
 }
+// Names of the programs shipped beside the codex.exe the app launched (sandbox setup, command runner,
+// code-mode host). In the engine's own branch they are Codex infrastructure, not model commands.
+function codexInfraImages() {
+  try {
+    for (const line of fs.readFileSync(qualification,'utf8').split('\n')) {
+      let row; try { row=JSON.parse(line); } catch { continue; }
+      if (row?.type==='ready' && typeof row.paths?.codex==='string')
+        return new Set(fs.readdirSync(row.paths.codex.replace(/[\\/][^\\/]+$/,''))
+          .filter(n=>/^codex[\w.-]*\.exe$/i.test(n)).map(n=>n.toLowerCase()));
+    }
+  } catch {}
+  return new Set();
+}
 function evidence({engine,id:requested,members,registered,membershipComplete,membershipGap}) {
   const branch=engine && known.get(key(engine)),job=new Set(members);
   const root=known.get(key(helper));
   let ancestor=branch;
   while (ancestor && ancestor!==root) ancestor=ancestor.parent;
   maxGapMs=Math.max(maxGapMs,membershipGap);
-  return {...processEvidence(known,job,branch,new Set(registered)),
+  return {...processEvidence(known,job,branch,new Set(registered),engineName==='codex'?codexInfraImages():new Set()),
     complete:Boolean(id && id===requested && root && ancestor===root && complete && membershipComplete && maxGapMs<=250),
     maxGapMs:Math.ceil(maxGapMs)};
 }

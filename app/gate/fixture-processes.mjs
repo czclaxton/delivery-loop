@@ -57,9 +57,9 @@ export function observeCommand(p,command,id,readImagePath) {
 export const processKey=p=>p.pid+'/'+p.createdAt;
 const exact=p=>p.bearing===true && !p.offFixture;
 
-export function processEvidence(known,job,branch,registered=new Set()) {
+export function processEvidence(known,job,branch,registered=new Set(),infraImages=new Set()) {
   const attemptProcesses=[],hiddenDetail=[],parentsWithNode=new Set(),parents=new Set(),hostCounts=new Map();
-  let engineHelperCount=0,hiddenOutside=0,liveChildCount=0;
+  let engineHelperCount=0,engineInfraCount=0,hiddenOutside=0,liveChildCount=0;
   for (const p of known.values()) {
     parents.add(p.parent);
     if (p.image?.toLowerCase()==='conhost.exe')
@@ -88,7 +88,13 @@ export function processEvidence(known,job,branch,registered=new Set()) {
     if (fixtureNodeChild) parentsWithNode.add(p.parent);
     const engineHelper=inBranch && !p.bearing && !attemptDescendant && p.readable;
     if (engineHelper) engineHelperCount++;
-    if (!registered.has(processKey(p)) && !engineHelper && !fixtureNodeChild && !consoleHost && (p.hidden || !p.readable)) {
+    // Codex's own shipped programs (and console hosts of the engine or of those programs) in the engine's
+    // branch are infrastructure; their command lines may be unreadable (elevated sandbox setup).
+    const img=p.image?.toLowerCase();
+    const engineInfra=!engineHelper && inBranch && !p.bearing && !attemptDescendant && jobMember &&
+      (infraImages.has(img) || (img==='conhost.exe' && (p.parent===branch || infraImages.has(p.parent?.image?.toLowerCase()))));
+    if (engineInfra) engineInfraCount++;
+    if (!registered.has(processKey(p)) && !engineHelper && !engineInfra && !fixtureNodeChild && !consoleHost && (p.hidden || !p.readable)) {
       if (jobMember || attemptDescendant) hiddenDetail.push({pid:p.pid,createdAt:p.createdAt,image:p.image,
         parentPid:p.parentPid,jobMember,attemptDescendant,why:attemptDescendant?'descendant-unreadable':'command-unreadable'});
       else if (p.hidden && !p.bearing) hiddenOutside++;
@@ -102,5 +108,5 @@ export function processEvidence(known,job,branch,registered=new Set()) {
       hidden:p.hidden,started:p.started,exited,exitCode:p.exitCode,disappearedAt:p.disappearedAt,
       exitObservedBy:exited?'disappearance':null});
   }
-  return {attemptProcesses,engineHelperCount,hiddenCommandLines:hiddenDetail.length,hiddenDetail,hiddenOutside,liveChildCount};
+  return {attemptProcesses,engineHelperCount,engineInfraCount,hiddenCommandLines:hiddenDetail.length,hiddenDetail,hiddenOutside,liveChildCount};
 }
