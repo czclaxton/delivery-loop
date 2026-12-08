@@ -87,7 +87,7 @@ test('a second Run is busy only while the first control check runs; fixture chec
   assert.equal(host.run('codex'),'busy');
   const {turnId,sessionRef}=binding();
   emit('session.started',{sessionRef,sessionId:sessionRef,engine:'codex',profile:'check',mode:null,policy:'on-request',
-    sandbox:'readOnly',reviewer:'user',tools:null,plugins:null,mcpServers:null,readiness:null});
+    sandbox:'readOnly',reviewer:'user',tools:null,plugins:null,mcpServers:null,readiness:null,notify:'off',mcpToolCount:0});
   emit('unasked',{turnId,sessionRef,itemId:'item',class:'control',status:'completed'});
   emit('turn.ended',{turnId,sessionRef,status:'completed'});
   emit('session.ended',{sessionRef,reason:'stopped'});await drain();

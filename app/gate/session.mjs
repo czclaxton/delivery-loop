@@ -8,6 +8,7 @@ import {jsonLines,observe,observeOwned,ownedSnapshot,requireEvidence as check,sa
 import {findingFor,fault,save,saveReport} from './report.mjs';
 import {postExitSchema} from '../src/main/gate-import.mjs';
 import {recordCardFailure} from './attempts.mjs';
+import {addonImages,watchLaunch} from './codex-images.mjs';
 
 export class Session {
   snapshots=new Map();
@@ -41,11 +42,16 @@ export class Session {
   journal(strict=false) {return readJournal(this.base,strict);}
   state() {return this.page.evaluate(()=>window.deliveryLoop.state());}
   async launch(verify=false) {
+    this.finishImageWatch();
     this.obsOffset=(await this.allObs()).length;
     this.app=null;this.ready=null;this.exited=false;this.quitRequested=false;this.launchAt=Date.now();
     this.app=await launchPackaged(this.run.exe,this.base,{TEMP:this.temp,TMP:this.temp,
       DELIVERY_LOOP_WINDOW_CHECK:'0',DELIVERY_LOOP_GATE:'1',DELIVERY_LOOP_GATE_TALK:this.scratch ?? '',
       DELIVERY_LOOP_GATE_IMPORT:verify?this.run.id:''});
+    this.stopImageWatch=watchLaunch(this.app.process().pid,image=>{
+      const seen=this.run.report.codexAddonsSeen;
+      if (addonImages.includes(image) && !seen.includes(image)) {seen.push(image);seen.sort();}
+    });
     this.page=await this.app.firstWindow({timeout:30000});
     this.page.setDefaultTimeout(10000);
     await this.page.getByRole('tab',{name:'Chat'}).waitFor({timeout:30000});
@@ -56,6 +62,11 @@ export class Session {
       check(state.helper.status!=='down','preflight-unavailable','unproven');
       return ready;
     },'preflight-unobserved',180000);
+  }
+  finishImageWatch() {
+    const stop=this.stopImageWatch;
+    this.stopImageWatch=null;
+    stop?.();
   }
   async snapshot() {
     const s=await ownedSnapshot(this.base);

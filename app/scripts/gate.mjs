@@ -11,6 +11,7 @@ import {codes,counts,options,recordRun,worst,fault,save,saveReport} from '../gat
 import {Session} from '../gate/session.mjs';
 import {runVariants,execute} from '../gate/cases.mjs';
 import {inspectTalk,inspectTraces,prepareTalk,releaseTalk} from '../gate/talk.mjs';
+import {liveConfigSmoke} from './codex-live-config-smoke.mjs';
 
 const require=createRequire(import.meta.url);
 async function main() {
@@ -22,13 +23,16 @@ async function main() {
   const summary={eligible:config.eligible,streak:0,outcome:'unproven',reason:'incomplete',runs:[],...counts([])};
   await save(summaryFile,summary);
   console.log('Streak',summaryFile);
+  summary.liveConfigSmoke=await liveConfigSmoke({temp:root});
+  await save(summaryFile,summary);
+  console.log('Live config smoke',summary.liveConfigSmoke.outcome,summary.liveConfigSmoke.reason);
   let firstHash;
   for (let index=1;index<=config.runs;index++) {
     const id=randomUUID(),dir=path.join(root,'gate',id);
     const evidence=path.join(dir,'evidence'),file=path.join(dir,'report.json');
     const copy=path.join(root,'packaged application '+index),exe=path.join(copy,'DeliveryLoop.exe');
     await fs.mkdir(evidence,{recursive:true});
-    const report={run:id,outcome:'unproven',reason:'incomplete',versions:{driverNode:process.versions.node,
+    const report={run:id,outcome:'unproven',reason:'incomplete',codexAddonsSeen:[],versions:{driverNode:process.versions.node,
       playwright:require('playwright-core/package.json').version},cases:config.only.map(c=>({
         case:c,outcome:'unproven',reason:'not-run',observer:[]}))};
     const run={id,report,exe,file};
@@ -54,6 +58,7 @@ async function main() {
             await execute[row.case](session,variant);
           });
           await session.attempt(()=>session.finish());
+          await session.attempt(()=>session.finishImageWatch());
           for (const finish of session.cardAttempts ?? []) await session.attempt(finish);
           if (row.case==='G8' && session.launchAt && session.marker) {
             await session.attempt(()=>inspectTalk(session));
@@ -77,7 +82,8 @@ async function main() {
       for (const row of report.cases.filter(r=>r.reason==='not-run')) Object.assign(row,failed);
       Object.assign(report,failed);
     }
-    const outcome=worst([...report.cases,...(report.reason==='incomplete'?[]:[report])]);
+    const outcome=worst([...(report.codexAddonsSeen.length?[{outcome:'fail',reason:'codex-addon-process'}]:[]),
+      ...report.cases,...(report.reason==='incomplete'?[]:[report])]);
     Object.assign(report,{outcome:outcome.outcome,reason:outcome.reason});
     await saveReport(file,report);
     recordRun(summary,report,file);
@@ -88,7 +94,7 @@ async function main() {
     }
     if (report.outcome!=='pass') break;
   }
-  const result=worst(summary.runs);
+  const result=worst([...summary.runs,{outcome:summary.liveConfigSmoke.outcome,reason:'live-config-smoke-unproven'}]);
   summary.outcome=result.outcome==='pass' && summary.streak!==3?'unproven':result.outcome;
   summary.reason=result.outcome==='pass' && !config.eligible?'debug-not-streak':result.reason;
   await save(summaryFile,summary);

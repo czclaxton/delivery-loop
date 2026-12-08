@@ -37,7 +37,7 @@ export function installedShapes(dir) {
     }
   }
   visit(dir)
-  for (const method of [...Object.keys(approval),'initialize','config/read','thread/start','turn/start']) {
+  for (const method of [...Object.keys(approval),'initialize','config/read','thread/start','mcpServerStatus/list','turn/start']) {
     if (!methods.has(method)) throw Error('Missing installed method ' + method)
   }
   function fits(node,value,file) {
@@ -135,52 +135,45 @@ function replyFor(kind,answer) {
   if (kind === 'permissions') return {permissions:{},scope:'turn'}
   return {decision:kind === 'command' && answer === 'ALLOW' ? 'accept' : 'decline'}
 }
-export async function createCodex(p, runtime, spawnServer=tracked) {
-  const received=new Map()
-  const child = spawnServer(runtime.bin,['app-server','-c','approvals_reviewer="user"'],
-    {cwd:p.folder,env:launchEnv(),stdio:'pipe'},p.register)
-  let readiness='unknown'
+// A single stdio transport for the threadless preflight, verified sessions and the live smoke.
+export function appServerRpc(child,onMessage,onFailure,onProtocolFailure=undefined) {
   const calls = new Map()
-  let next = 0, current, closed = false, stopping = false
+  let next = 0, closed = false
   const stream = createInterface({input:child.stdout,crlfDelay:Infinity})
   function end(error) {
+    if (closed) return
     closed = true
     for (const {reject} of calls.values()) reject(error)
     calls.clear()
-    if (current) { current.resolve({ok:false}); current = null }
-    if (!stopping) p.fail()
-  }
-  function close() {
-    if (stopping) return
-    stopping = true
-    end(Error('Connection closed'))
     child.kill()
     stream.close()
   }
-  p.kill = close
-  function send(msg) {
-    if (closed || p.abort.signal.aborted) throw Error('Closed connection')
-    return new Promise((resolve,reject)=>child.stdin.write(JSON.stringify(msg)+'\n',e=>e ? reject(e) : resolve(undefined)))
-      .then(()=>{if (msg.result && ['accept','decline'].includes(msg.result.decision)) runtime.observeWrite?.(msg.id,msg.result.decision)})
+  function fail(error) {
+    if (closed) return
+    end(error)
+    onFailure()
   }
-  function call(method,params,onResult) {
+  function send(msg) {
+    if (closed) throw Error('Closed connection')
+    return new Promise((resolve,reject)=>child.stdin.write(JSON.stringify(msg)+'\n',e=>e ? reject(e) : resolve(undefined)))
+  }
+  function call(method,params,onResult=undefined) {
     return new Promise((resolve,reject) => {
       const id = ++next
       calls.set(id,{resolve,reject,onResult})
       void send({id,method,params}).catch(reject)
     })
   }
-  child.on('error',end)
-  child.stdin.on('error',end)
-  child.once('close',() => end(Error('Codex exited')))
+  child.on('error',fail)
+  child.stdin.on('error',fail)
+  child.once('close',() => fail(Error('Codex exited')))
   child.stderr.resume()
-  async function receive(msg, buffered = false) {
-    
+  async function dispatch(msg) {
     if (!msg.method) {
       const pending = calls.get(msg.id)
       if (pending) {
         calls.delete(msg.id)
-        if (msg.error) pending.reject(Error('RPC error ' + msg.error.code))
+        if (msg.error) pending.reject(Error('RPC error'))
         else {
           try { pending.onResult?.(msg.result); pending.resolve(msg.result) }
           catch (error) { pending.reject(error); throw error }
@@ -188,6 +181,77 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
       }
       return
     }
+    await onMessage(msg)
+  }
+  stream.on('line',line => {
+    // A session can still deny its pending requests while a malformed peer's stdin is open.
+    const invalid=onProtocolFailure ?? fail
+    try { void dispatch(JSON.parse(line)).catch(invalid) } catch (error) { invalid(error) }
+  })
+  async function initialize() {
+    await call('initialize',{clientInfo:{name:'delivery_loop',version:'0.1.0'},capabilities:{experimentalApi:true}})
+    await send({method:'initialized'})
+  }
+  return {initialize,call,send,close:()=>end(Error('Connection closed')),get closed(){return closed}}
+}
+
+const record=value=>value!==null && typeof value==='object' && !Array.isArray(value)
+class CodexSetupError extends Error {}
+function serverNames(config) {
+  if (!record(config) || ('mcp_servers' in config && !record(config.mcp_servers))) throw new CodexSetupError('codex-mcp-config')
+  const names=Object.keys(config.mcp_servers ?? {}).sort()
+  if (names.some(name=>!name || /[^A-Za-z0-9_-]/.test(name))) throw new CodexSetupError('codex-mcp-name')
+  return names
+}
+
+export async function discoverCodexServers(bin,cwd,register,spawnServer=tracked) {
+  const child=spawnServer(bin,['app-server'],{cwd,env:launchEnv(),stdio:'pipe'},register)
+  const rpc=appServerRpc(child,msg=>{if (msg.id!==undefined) throw Error('unexpected-probe-request')},()=>{})
+  const timer=setTimeout(rpc.close,30000)
+  try {
+    await rpc.initialize()
+    return serverNames((await rpc.call('config/read',{includeLayers:false})).config)
+  } finally { clearTimeout(timer); rpc.close() }
+}
+
+export async function mcpToolCounts(call) {
+  const counts=new Map(), cursors=new Set()
+  let cursor=null
+  do {
+    const page=await call('mcpServerStatus/list',cursor===null?{}:{cursor})
+    if (!Array.isArray(page?.data)) throw new CodexSetupError('codex-mcp-status')
+    for (const server of page.data) {
+      if (typeof server?.name!=='string' || !server.name || !record(server.tools) || counts.has(server.name))
+        throw new CodexSetupError('codex-mcp-status')
+      counts.set(server.name,Object.keys(server.tools).length)
+    }
+    cursor=page.nextCursor ?? null
+    if (cursor!==null && (typeof cursor!=='string' || !cursor || cursors.has(cursor))) throw new CodexSetupError('codex-mcp-cursor')
+    cursors.add(cursor)
+  } while (cursor!==null)
+  return counts
+}
+
+export async function createCodex(p, runtime, spawnServer=tracked) {
+  const overrides=['approvals_reviewer="user"','notify=[]','features.plugins=false','features.apps=false',
+    ...runtime.serverNames.map(name=>'mcp_servers.'+name+'.enabled=false')]
+  const child=spawnServer(runtime.bin,['app-server',...overrides.flatMap(value=>['-c',value])],
+    {cwd:p.folder,env:launchEnv(),stdio:'pipe'},p.register)
+  const received=new Map()
+  let readiness='unknown',current
+  const rpc=appServerRpc(child,receive,()=>{stopTurn(); p.fail()},()=>p.fail())
+  const {call}=rpc
+  function stopTurn() {
+    if (current) { current.resolve({ok:false}); current=null }
+  }
+  function close() { rpc.close(); stopTurn() }
+  p.kill=close
+  async function send(msg) {
+    if (p.abort.signal.aborted) throw Error('Closed connection')
+    await rpc.send(msg)
+    if (['accept','decline'].includes(msg.result?.decision)) runtime.observeWrite?.(msg.id,msg.result.decision)
+  }
+  async function receive(msg) {
     const {method,id,params:q = {}} = msg
     if (current && current.id === null && q.threadId === p.session) {
       if (current.early.length >= 256) throw Error('Unidentified turn')
@@ -247,16 +311,18 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
     } else if (item?.type === 'agentMessage' && method === 'item/completed') current.text = item.text
     else if (p.follow && !['userMessage','reasoning','agentMessage','plan'].includes(item?.type)) p.followTool = true
   }
-  stream.on('line',line => {
-    try { void receive(JSON.parse(line)).catch(crash) } catch { crash() }
-  })
   function crash() { p.fail() }
+  const timer=setTimeout(close,60000)
   try {
-    await call('initialize',{clientInfo:{name:'delivery_loop',version:'0.1.0'},capabilities:{experimentalApi:true}})
-    await send({method:'initialized'})
-    const {config} = await call('config/read',{})
+    await rpc.initialize()
+    const {config} = await call('config/read',{includeLayers:false})
     const reviewer = config?.approvals_reviewer
-    if (reviewer !== 'user') throw Error('Effective user reviewer required')
+    if (reviewer !== 'user') throw new CodexSetupError('codex-reviewer')
+    if (!Array.isArray(config.notify) || config.notify.length) throw new CodexSetupError('codex-notify')
+    if (config.features?.plugins!==false || config.features?.apps!==false) throw new CodexSetupError('codex-features')
+    const names=serverNames(config)
+    if (!isDeepStrictEqual(names,runtime.serverNames) || names.some(name=>config.mcp_servers[name]?.enabled!==false))
+      throw new CodexSetupError('codex-mcp-config')
     try {
       const result = await call('windowsSandbox/readiness',{})
       readiness = result.status ?? result.readiness ?? (typeof result.ready === 'boolean' ? result.ready?'ready':'notReady' : 'unknown')
@@ -271,19 +337,26 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
     const sandbox = observed(thread?.sandbox?.type,'readOnly')
     const userReviewer = observed(thread?.approvalsReviewer,'user')
     if (typeof p.session !== 'string' || !p.session || cwd !== 'case folder' || approvalPolicy !== 'on-request' ||
-        sandbox !== 'readOnly' || userReviewer !== 'user') throw Error('Thread configuration mismatch')
-    p.init({policy:approvalPolicy,sandbox,reviewer:userReviewer,readiness})
-  } catch (error) { close(); throw error }
+        sandbox !== 'readOnly' || userReviewer !== 'user') throw new CodexSetupError('codex-thread-echo')
+    const counts=await mcpToolCounts(call)
+    const mcpToolCount=[...counts.values()].reduce((sum,count)=>sum+count,0)
+    if (mcpToolCount) throw new CodexSetupError('codex-mcp-tools')
+    p.init({policy:approvalPolicy,sandbox,reviewer:userReviewer,readiness,mcpToolCount,notify:'off'})
+  } catch (error) {
+    close()
+    if (error instanceof CodexSetupError) await p.stop('setup-error',error.message)
+    throw error
+  } finally { clearTimeout(timer) }
   return {
     close,configured:true,
     async turn(text) {
-      if (closed || current) return {ok:false}
+      if (rpc.closed || current) return {ok:false}
       const done = /** @type {PromiseWithResolvers<any>} */ (Promise.withResolvers())
       current = {...done,id:null,text:'',early:[]}
       await call('turn/start',{threadId:p.session,input:[{type:'text',text,text_elements:[]}]},response => {
         if (!validId(response.turn?.id)) throw Error('Missing turn')
         current.id = response.turn.id
-        for (const msg of current.early.splice(0)) void receive(msg,true).catch(crash)
+        for (const msg of current.early.splice(0)) void receive(msg).catch(crash)
       })
       return done.promise
     }

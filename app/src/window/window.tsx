@@ -30,6 +30,7 @@ function Engines({state,api,act}:{state:Snapshot,api:Bridge,act:Action}) {
       {e.mode && <p>Mode {e.mode}</p>}
       <p>Reviewer {e.reviewer ?? 'unknown'} · Sandbox {e.sandbox ?? 'unknown'}</p>
       {e.name==='claude' && <p>Plugins {e.pluginCount ?? 'unknown'}</p>}
+      {e.name==='codex' && <p>MCP tools {e.mcpToolCount ?? 'unknown'} · Notify {e.notify ?? 'unknown'}</p>}
       <button disabled={e.status!=='ready'} data-testid={'run-'+e.name} onClick={()=>act(api.runCheck(e.name))}>Run relay check</button>
     </article>)}</div></section>;
 }

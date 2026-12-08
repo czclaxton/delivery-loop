@@ -8,7 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {setImmediate as tick} from 'node:timers/promises';
 import {sessionRouter} from '../../helper/runtime.mjs';
 import {createClaude} from '../../helper/claude.mjs';
-import {createCodex} from '../../helper/codex.mjs';
+import {createCodex,discoverCodexServers} from '../../helper/codex.mjs';
 import {safeDir} from '../../src/shared/check-fixture.mjs';
 import {fromHelper} from '../../src/shared/wire.mjs';
 
@@ -52,7 +52,7 @@ export function sdkStream() {
   }
   return {query,push,prompts,get options(){return options;}};
 }
-function codexStream(s,overrides) {
+export function codexStream(s,overrides) {
   const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stderr:new PassThrough(),stdout:new PassThrough(),
     kill(){this.stdout.end();this.stderr.end();this.stdin.end();}});
   const push=frame=>child.stdout.write(JSON.stringify(frame)+'\n');
@@ -66,6 +66,7 @@ function codexStream(s,overrides) {
     switch (m.method) {
       case 'initialize': reply({}); break;
       case 'config/read': reply(overrides.config ?? event('config')); break;
+      case 'mcpServerStatus/list': reply(overrides.pages?.[m.params.cursor ?? 'first'] ?? {data:[{name:'node_repl',tools:{}}]}); break;
       case 'windowsSandbox/readiness': reply({status:'ready'}); break;
       case 'thread/start': {
         const result=event('thread',{cwd:s.folder});
@@ -85,6 +86,7 @@ function codexStream(s,overrides) {
 }
 export function replay(t,observe=()=>{}) {
   const frames=[],sessions=new Map(),epoch=randomUUID();
+  let discovery;
   const router=sessionRouter({epoch,grandchild:assert.fail,send(type,fields){
     const f={v:1,epoch,type,...fields};
     assert.ok(fromHelper(f,{epoch}).ok,type);
@@ -98,7 +100,8 @@ export function replay(t,observe=()=>{}) {
   },codex(p){
     const s=sessions.get(p.ref);
     s.rpc=codexStream(s,s.overrides);
-    return createCodex(p,{check:(_,value)=>value},()=>s.rpc.child);
+    discovery??=discoverCodexServers('synthetic',s.folder,()=>{},()=>codexStream(s,{}).child);
+    return discovery.then(serverNames=>createCodex(p,{serverNames,check:(_,value)=>value},()=>s.rpc.child));
   }});
   const send=(type,fields)=>router.receive({v:1,epoch,type,...fields});
   async function start(engine,overrides={}) {

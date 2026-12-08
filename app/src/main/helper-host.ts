@@ -45,7 +45,8 @@ export class HelperHost {
   private launch:Promise<void>;
   private syntheticRequest:{nonce:string,offset:number,resolve:Function,reject:Function};
   helper:any={status:'starting',runtime:null,nodeVersion:null};
-  engines:any[]=['claude','codex'].map(name=>({name,version:null,mode:null,policy:null,sandbox:null,reviewer:null,pluginCount:null,status:'unknown'}));
+  engines:any[]=['claude','codex'].map(name=>({name,version:null,mode:null,policy:null,sandbox:null,reviewer:null,
+    pluginCount:null,mcpToolCount:null,notify:null,status:'unknown'}));
   rev=0;
   private notes:Awaited<ReturnType<typeof listNotes>>;
   constructor(private base:string,private qualify:boolean,private notify:(rev:number)=>void,private setTitleError:(msg:string)=>void,
@@ -167,7 +168,7 @@ export class HelperHost {
       this.requests=this.newRequests();
       this.controls.clear();
       for (const e of this.engines) Object.assign(e,{version:null,mode:null,policy:null,sandbox:null,reviewer:null,
-        pluginCount:null,status:'unknown'});
+        pluginCount:null,mcpToolCount:null,notify:null,status:'unknown'});
       this.helper={status:'starting',runtime:null,nodeVersion:null};
       this.changed();
       await this.start();
@@ -262,15 +263,17 @@ export class HelperHost {
         break;
       case 'session.started':
         if (!s || s.sessionId || s.engine!==f.engine || f.profile!==(s.purpose==='talk'?'talk':'check')) return;
-        if (s.engine==='claude'? f.mode!=='default': f.policy!=='on-request' || f.sandbox!=='readOnly' || f.reviewer!=='user') throw Error('session-init');
+        if (s.engine==='claude'? f.mode!=='default': f.policy!=='on-request' || f.sandbox!=='readOnly' ||
+            f.reviewer!=='user' || f.mcpToolCount!==0 || f.notify!=='off') throw Error('session-init');
         if (s.purpose==='talk' && (f.tools?.length!==0 || f.mcpServers?.length!==0 || !Array.isArray(f.plugins))) {
           this.send('session.stop',{sessionRef:s.ref,reason:'crash'});
           return;
         }
         s.sessionId=f.sessionId;
-        Object.assign(this.engine(s.engine),{mode:f.mode,policy:f.policy,sandbox:f.sandbox,reviewer:f.reviewer,pluginCount:f.plugins?.length ?? null});
+        Object.assign(this.engine(s.engine),{mode:f.mode,policy:f.policy,sandbox:f.sandbox,reviewer:f.reviewer,
+          pluginCount:f.plugins?.length ?? null,mcpToolCount:f.mcpToolCount ?? null,notify:f.notify ?? null});
         this.observe('init',{engine:s.engine,sessionRef:s.ref,reviewer:f.reviewer,sandbox:f.sandbox,
-          readiness:f.readiness,mode:f.mode,profile:f.profile,toolCount:f.tools?.length ?? null,
+          readiness:f.readiness,mode:f.mode,profile:f.profile,toolCount:f.tools?.length ?? null,mcpToolCount:f.mcpToolCount,notify:f.notify,
           mcpCount:f.mcpServers?.length ?? null,pluginCount:f.plugins?.length ?? null});
         await this.requests.journal.flush({...f,type:'session.started',pluginCount:f.plugins?.length});
         break;

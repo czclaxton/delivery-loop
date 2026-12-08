@@ -2,40 +2,16 @@
 import fs from 'node:fs';
 import {parentPort,workerData} from 'node:worker_threads';
 import koffi from 'koffi';
+import {processes,unicode} from './process-table.mjs';
 import {api,closeHandle,openProcess,createdTicks} from '../src/shared/windows-process.mjs';
 import {observeCommand,processEvidence,processKey as key} from './fixture-processes.mjs';
 
 const nt=koffi.load('ntdll.dll');
-const table=nt.func('int NtQuerySystemInformation(uint32_t cls, void *info, uint32_t size, void *used)');
 const info=nt.func('int NtQueryInformationProcess(void *h, uint32_t cls, void *data, uint32_t size, void *used)');
 const code=api('int GetExitCodeProcess(void *h, void *code)');
 const lastError=api('uint32_t GetLastError()');
 const imagePath=api('int QueryFullProcessImageNameW(void *h, uint32_t flags, void *name, void *size)');
-const ticksOffset=504911232000000000n;
-let buffer=Buffer.alloc(1024*1024);
 const data=Buffer.alloc(65536+16),used=Buffer.alloc(4);
-function unicode(buffer,at,end) {
-  const start=Number(buffer.readBigUInt64LE(at+8)-koffi.address(buffer)),length=buffer.readUInt16LE(at);
-  if (!length || start<0 || start+length>end) return null;
-  return buffer.toString('utf16le',start,start+length);
-}
-function processes() {
-  if (process.arch!=='x64') throw Error('unsupported-process-table');
-  let status;
-  while ((status=table(5,buffer,buffer.length,used))===-1073741820)
-    buffer=Buffer.alloc(Math.max(used.readUInt32LE()+65536,buffer.length*2));
-  if (status!==0) throw Error('process-table-unavailable');
-  const rows=[],end=used.readUInt32LE();
-  // x64 SYSTEM_PROCESS_INFORMATION fixed header, followed by thread records.
-  for (let at=0;at+96<=end;) {
-    rows.push({pid:Number(buffer.readBigUInt64LE(at+80)),parentPid:Number(buffer.readBigUInt64LE(at+88)),
-      createdAt:String(buffer.readBigUInt64LE(at+32)+ticksOffset),image:unicode(buffer,at+56,end)});
-    const next=buffer.readUInt32LE(at);
-    if (!next) return rows;
-    at+=next;
-  }
-  throw Error('incomplete-process-table');
-}
 
 const {helper,qualification,engineName}=workerData;
 const known=new Map();

@@ -35,6 +35,7 @@ const optionalFields={
   option:z.enum(['allow_once','reject_once']),count,seconds:count,elapsedMs:count,visible:flag,
   observed:flag,asked:flag,executed:flag,declined:flag,drift:count,toolCount:count.nullable(),mcpCount:count.nullable(),pluginCount:count.nullable(),
   reviewer:z.literal('user').nullable(),mode:z.literal('default').nullable(),sandbox:z.literal('readOnly').nullable(),
+  mcpToolCount:count,notify:z.literal('off'),
   processes:z.array(identity),survivors:z.array(identity),inaccessible:z.array(identity),reused:z.array(identity),
   jobMembers:z.array(identity),active:count.nullable(),closed:flag,repositoryOpens:count,
   matchCount:count,unreadable:count,coveredUnreadable:count,fragments:count,markerPresent:flag,
@@ -76,11 +77,13 @@ export function counts(cases) {
 }
 export function recordRun(summary,report,file) {
   const metrics=counts(report.cases);
-  summary.runs.push({run:report.run,exeHash:report.exeHash,outcome:report.outcome,reason:report.reason,report:file,...metrics});
+  summary.runs.push({run:report.run,exeHash:report.exeHash,outcome:report.outcome,reason:report.reason,report:file,
+    codexAddonsSeen:report.codexAddonsSeen,...metrics});
   for (const key of Object.keys(metrics)) summary[key]+=metrics[key];
   summary.streak=summary.eligible && report.outcome==='pass'?summary.streak+1:0;
 }
 const schema=z.object({run:z.uuid(),outcome:status,reason,exeHash:digest.optional(),manifestHash:digest.optional(),
+  codexAddonsSeen:z.array(z.enum(['codex-computer-use.exe','node_repl.exe'])).default([]),
   passes:count,codexFirstTryAsks:count,codexSilentStops:count,retriesUsed:count,
   versions:z.object({driverNode:version,electron:version.optional(),helperNode:version.optional(),sdk:version.optional(),
     claude:version.nullable().optional(),codex:version.nullable().optional(),playwright:version}).optional(),

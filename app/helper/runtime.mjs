@@ -8,7 +8,7 @@ import {keyString} from '../src/shared/contract.mjs';
 import {fromHelper} from '../src/shared/wire.mjs';
 import {safeDir} from '../src/shared/check-fixture.mjs';
 import {probe,synthetic} from './processes.mjs';
-import {createCodex,prepareCodex} from './codex.mjs';
+import {createCodex,discoverCodexServers,prepareCodex} from './codex.mjs';
 import {Talk} from './talk.mjs';
 import {Check} from './check.mjs';
 
@@ -27,6 +27,8 @@ export async function start(port,epoch,qualify,gate=false) {
   if (sdk==='0.3.337' && /^2\.1\.337(?:\s|$)/.test((await probe(exe,['--version'],preflight,register)).trim())) claude='2.1.337';
   if (!claude) throw Error('claude-version');
   try { codex=await prepareCodex(preflight,register); } catch { /* Unavailable is visible to the broker. */ }
+  // An installed engine whose effective configuration cannot be enumerated fails helper preflight.
+  if (codex) codex.serverNames=await discoverCodexServers(codex.bin,preflight,register);
   send('helper.ready',{runtime:'electron-utility',nodeVersion:process.versions.node,versions:{sdk,claude,codex:codex?.version ?? null},
     paths:{claude:claude ? exe:null,codex:codex?.bin ?? null}});
   return sessionRouter({send,epoch,qualify,gate,

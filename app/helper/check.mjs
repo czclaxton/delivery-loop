@@ -187,14 +187,14 @@ export class Check {
     this.send('turn.ended',{sessionRef:this.ref,turnId:frame.turnId,status:ok ? 'completed':'failed'});
   }
   fail=()=>{void this.stop(this.initialized ? 'crash':'setup-error');};
-  async stop(reason) {
+  async stop(reason,setupReason=undefined) {
     if (this.ended) return;
     this.ended=true;
     try {
       await Promise.all([...this.requests.values()].filter(e=>e.active).map(e=>this.settle(e,null,'session-ended')));
     } finally {
       this.kill(); this.abort.abort();
-      this.send('session.ended',{sessionRef:this.ref,reason});
+      this.send('session.ended',{sessionRef:this.ref,reason,...(setupReason && {setupReason})});
     }
   }
 }

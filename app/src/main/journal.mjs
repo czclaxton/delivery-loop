@@ -2,6 +2,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import {codexSetupReasons} from '../shared/contract-table.mjs';
 
 /** @typedef {Record<string,any>} Event */
 /** @typedef {{base:string,now?:()=>number|Date,fsImpl?:typeof fs}} JournalOptions */
@@ -9,7 +10,7 @@ const session = ['sessionId','sessionRef','engine','profile'];
 const request = [...session,'requestId','turnId','itemId','ticket','kind'];
 /** @type {Record<string,string[]>} */
 const fields = {
-  'session.started':[...session,'pluginCount'], 'session.ended':[...session,'reason'],
+  'session.started':[...session,'pluginCount','mcpToolCount','notify'], 'session.ended':[...session,'reason','setupReason'],
   unasked:[...session,'turnId','itemId','commandClass','status'],
   opened:[...request,'commandClass','commandHash'], decided:[...request,'decisionId','source','optionId','delivery'],
   applied:[...request,'decisionId','delivery','result'], unknown:[...request,'decisionId','delivery'],
@@ -18,6 +19,8 @@ const fields = {
 };
 const types = new Set(Object.keys(fields));
 const enums = {
+  notify:['off'],
+  setupReason:codexSetupReasons,
   engine:['claude','codex'], profile:['check','talk'], kind:['Bash','command','file','permissions','other'],
   source:['you','quit','crash'], optionId:['allow_once','reject_once'], delivery:['none','pending','applied','unknown'],
   result:['allow','deny','deny-recheck'], effect:['empty','one-match','mismatch','unknown'],
@@ -57,6 +60,7 @@ function serialize(e,time,recovered) {
     if (allowed.includes(name) && values.includes(e[name])) out[name] = e[name];
   }
   if (allowed.includes('pluginCount') && Number.isSafeInteger(e.pluginCount) && e.pluginCount>=0) out.pluginCount=e.pluginCount;
+  if (allowed.includes('mcpToolCount') && Number.isSafeInteger(e.mcpToolCount) && e.mcpToolCount>=0) out.mcpToolCount=e.mcpToolCount;
   if (allowed.includes('activeProcesses') && Number.isSafeInteger(e.activeProcesses) && e.activeProcesses>=0)
     out.activeProcesses=e.activeProcesses;
   if (allowed.includes('commandHash') && typeof e.command === 'string') out.commandHash = digest(e.command);

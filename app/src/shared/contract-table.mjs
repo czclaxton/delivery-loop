@@ -1,4 +1,6 @@
 // The package-free validator and the production Zod boundary compile the same wire shapes.
+export const codexSetupReasons=['codex-reviewer','codex-thread-echo','codex-notify','codex-features','codex-mcp-name',
+  'codex-mcp-config','codex-mcp-tools','codex-mcp-status','codex-mcp-cursor'];
 export function contractTable({str,id,int,integer,positive,bool,one,nullable,list,shape,refine,union,timestamp,uuid}) {
   const engine = one('claude', 'codex');
   const profile = one('talk', 'check');
@@ -11,7 +13,8 @@ export function contractTable({str,id,int,integer,positive,bool,one,nullable,lis
   const key = refine(keyShape, v => v.engine === 'codex' || typeof v.requestId === 'string');
   const helper = shape({status:one('starting','ready','down'), runtime:nullable(id), nodeVersion:nullable(id)}, {error:id});
   const engineView = shape({name:engine, version:nullable(id), mode:nullable(id), policy:nullable(id),
-    sandbox:nullable(id), reviewer:nullable(id), pluginCount:nullable(int), status:one('unknown','ready','running','unavailable')});
+    sandbox:nullable(id), reviewer:nullable(id), pluginCount:nullable(int), status:one('unknown','ready','running','unavailable')},
+    {mcpToolCount:nullable(int),notify:nullable(one('off'))});
   const recent = shape({ticket:id, time:timestamp, engine, decision:nullable(option), source:nullable(one('you','quit','crash')),
     delivery:one('pending','applied','unknown','none'), result:nullable(result), effect:nullable(appliedEffect)});
   const card = shape({ticket:id, shortId:id, engine, kind, command:str, cwd:id, openedAt:timestamp, options});
@@ -68,7 +71,7 @@ export function contractTable({str,id,int,integer,positive,bool,one,nullable,lis
       createdAt:refine(id, v => /^\d+$/.test(v))}, {sessionRef:id}),
     'session.started':frame('session.started',{sessionRef:id,sessionId:id,engine,profile,mode:nullable(id),
       policy:nullable(id),sandbox:nullable(id),reviewer:nullable(id),readiness:nullable(id),
-      tools:nullable(list(id)),plugins:nullable(list(id)),mcpServers:nullable(list(id))}),
+      tools:nullable(list(id)),plugins:nullable(list(id)),mcpServers:nullable(list(id))},{mcpToolCount:int,notify:one('off')}),
     'request.opened':frame('request.opened',{key,...sessionTurn,itemId:id,kind,command:str,cwd:id,options,seq:int}),
     'request.closed':frame('request.closed',{key,reason:one('answered','aborted','resolved','session-ended')}),
     'decision.applied':frame('decision.applied',{key,decisionId:id,wrote:bool,result}),
@@ -77,7 +80,8 @@ export function contractTable({str,id,int,integer,positive,bool,one,nullable,lis
     unasked:frame('unasked',{...sessionTurn,itemId:id,class:one('fixture','control','file','permissions','other'),status:id}),
     'talk.delta':frame('talk.delta',{...sessionTurn,seq:int,text:str}),
     'turn.ended':frame('turn.ended',{...sessionTurn,status:one('completed','stopped','failed')}),
-    'session.ended':frame('session.ended',{sessionRef:id,reason:one('completed','stopped','crash','quit','setup-error','delivery-unknown')}),
+    'session.ended':frame('session.ended',{sessionRef:id,reason:one('completed','stopped','crash','quit','setup-error','delivery-unknown')},
+      {setupReason:one(...codexSetupReasons)}),
     pong:frame('pong',{nonce:id}), 'shutdown.done':frame('shutdown.done',{pendingCount:int})
   };
   return {key, projections, windowFrames, toHelper, fromHelper, helperFrames:{...toHelper,...fromHelper}};

@@ -19,7 +19,9 @@
     "readiness": "ready",
     "tools": null,
     "plugins": null,
-    "mcpServers": null
+    "mcpServers": null,
+    "mcpToolCount": 0,
+    "notify": "off"
   },
   "expect": "valid"
 }

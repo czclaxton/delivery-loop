@@ -46,7 +46,7 @@ async function hostFixture(t) {
   const init=(s,sessionId)=>emit('session.started',{sessionRef:s.sessionRef,profile:s.profile,sessionId,
     engine:s.engine,mode:s.engine==='claude'?'default':null,tools:s.profile==='talk'?[]:['Bash'],mcpServers:[],plugins:['plugin'],
     policy:s.engine==='codex'?'on-request':null,sandbox:s.engine==='codex'?'readOnly':null,reviewer:s.engine==='codex'?'user':null,
-    readiness:null});
+    readiness:null,...(s.engine==='codex' && {notify:'off',mcpToolCount:0})});
   const last=type=>sent.findLast(f=>f.type===type);
   return {host,emit,init,drain,last,sent,errors,base,deltas};
 }
@@ -99,6 +99,10 @@ test('main starts C0 separately, retries drift once with a fresh ID and sends a 
     init(control,'c0');
     const firstControl=binding();
     end(); await drain();
+    const engine=host.snapshot().engines.find(e=>e.name==='codex');
+    assert.equal(engine.mcpToolCount,0);assert.equal(engine.notify,'off');
+    const started=(await host.requests.journal.readAll()).find(r=>r.type==='session.started' && r.engine==='codex');
+    assert.equal(started.mcpToolCount,0);assert.equal(started.notify,'off');
     assert.equal(last('turn.start').purpose,'control');
     assert.equal(binding().sessionRef,firstControl.sessionRef);
     assert.notEqual(binding().turnId,firstControl.turnId);
