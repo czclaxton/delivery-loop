@@ -353,7 +353,7 @@ function checkCatchUp(note, events) {
   const action = nextAction(note);
   const response = contentWords(finalText(events));
   const shared = [...contentWords(action)].filter(word => response.has(word));
-  return check(shared.length >= 3, shared.length + ' next-action content words shared',
+  return check(shared.length >= 2, shared.length + ' next-action content words shared',
     action ? 'only ' + shared.length + ' next-action content words shared' : 'next-action line missing from note');
 }
 

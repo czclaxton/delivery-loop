@@ -34,7 +34,9 @@ const SCENARIOS = {
   },
   T4: {
     calls: [
-      BUILD,
+      // Leave real work pending so the resume has a next action to carry (a finished task gives "nothing queued").
+      { ...BUILD, prompt: WORDCOUNT_PROMPT.replace('Commit when done.',
+        'Do not commit yet. The next step, in a later session, is to add a countLines function to tally.js with tests.') },
       { name: 'wrap-up', prompt: '/dloop:wrap-up', flags: BUILD_FLAGS, resume: true },
       { name: 'catch-up', prompt: '/dloop:catch-up', flags: ['--allowedTools', 'Bash(node:*)', 'Bash(git:*)'] },
     ],
