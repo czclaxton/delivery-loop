@@ -9,6 +9,7 @@ const { fixture } = require('./test-fixture.test');
 
 const script = path.join(__dirname, 'dloop-state.js');
 const resolver = path.join(__dirname, 'lib', 'paths.js');
+const manifest = require('../.claude-plugin/plugin.json');
 
 function helper(f, ...args) {
   return f.node(script, args);
@@ -18,6 +19,10 @@ function success(f, ...args) {
   const result = helper(f, ...args);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return result.stdout.trim();
+}
+
+function noteContents({ written = new Date(), facts = '' } = {}) {
+  return `dloop ${manifest.version} (unknown) · written ${written.toISOString()}\nresume here\n${facts}`;
 }
 
 test('resolver prefers absolute environment, then transcript, then isolated home', t => {
@@ -81,6 +86,11 @@ test('Git facts contain names and local upstream counts, and worktree exclude is
   assert.ok(!facts.includes(source));
   const linked = path.join(f.temporary, 'linked');
   f.git(f.project, 'worktree', 'add', '--detach', linked, 'HEAD');
+  const detachedFacts = success(f, '--project', linked, 'git-facts');
+  assert.match(detachedFacts, /^current_branch=none$/m);
+  const detachedNote = path.join(linked, 'RESUME-PROMPT.md');
+  fs.writeFileSync(detachedNote, noteContents({ facts: detachedFacts }));
+  assert.match(success(f, '--project', linked, 'mark-wrapped', '--note', detachedNote), /^marked=/);
   assert.match(success(f, '--project', linked, 'exclude', 'RESUME-PROMPT.md'), /already=no$/);
   assert.match(success(f, 'exclude', 'RESUME-PROMPT.md'), /already=yes$/);
   assert.match(fs.readFileSync(path.join(f.project, '.git', 'info', 'exclude'), 'utf8'), /^\/RESUME-PROMPT\.md$/m);
@@ -92,30 +102,76 @@ test('Git facts contain names and local upstream counts, and worktree exclude is
   assert.equal(helper(f, 'exclude', '../PLAN.md').status, 2);
 });
 
-test('mark-wrapped checks the note location, release header and mtime', t => {
+test('mark-wrapped requires a root note with the running version and two fresh timestamps', t => {
   const f = fixture(t);
   const note = path.join(f.project, 'RESUME-PROMPT.md');
   const args = ['mark-wrapped', '--note', note];
-  assert.deepEqual([helper(f, ...args).status, helper(f, ...args).stdout.trim()], [1, 'ERROR: note missing']);
+  function refusal(expected, invocation = args) {
+    const result = helper(f, ...invocation);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.trim(), 'ERROR: ' + expected);
+    assert.ok(!fs.existsSync(path.join(f.config, 'dloop', 'markers')));
+  }
+  refusal('note missing');
   fs.writeFileSync(note, ' \n');
-  assert.equal(helper(f, ...args).stdout.trim(), 'ERROR: note empty');
-  fs.writeFileSync(note, 'dloop 0.2.00 (unknown) · written now\nresume here');
-  assert.equal(helper(f, ...args).stdout.trim(), 'ERROR: note must start with the running dloop version');
-  const contents = 'dloop 0.2.0 (unknown) · written now\nresume here';
-  const source = path.join(f.project, 'source.txt');
-  fs.writeFileSync(source, contents);
-  const badPath = helper(f, 'mark-wrapped', '--note', source);
-  assert.equal(badPath.status, 1);
-  assert.match(badPath.stdout, /ERROR: note must be the project-root RESUME-PROMPT\.md/);
-  fs.writeFileSync(note, contents);
-  const stale = new Date(Date.now() - 31 * 60 * 1000);
-  fs.utimesSync(note, stale, stale);
-  assert.equal(helper(f, ...args).stdout.trim(), 'ERROR: note stale');
-  const tooFar = new Date(Date.now() + 3 * 60 * 1000);
-  fs.utimesSync(note, tooFar, tooFar);
-  assert.equal(helper(f, ...args).stdout.trim(), 'ERROR: note stale');
+  refusal('note empty');
+  fs.writeFileSync(note, noteContents().replace(manifest.version, manifest.version + '0'));
+  refusal('note must start with the running dloop version');
+  fs.writeFileSync(note, `dloop ${manifest.version} (unknown) · written now\nresume here`);
+  refusal('note must have a written timestamp in ISO UTC');
+  fs.writeFileSync(note, `dloop ${manifest.version} (unknown) · written 2026-02-30T10:00:00Z\nresume here`);
+  refusal('note must have a written timestamp in ISO UTC');
+  const subdir = path.join(f.project, 'nested');
+  fs.mkdirSync(subdir);
+  const nested = path.join(subdir, 'RESUME-PROMPT.md');
+  fs.writeFileSync(nested, noteContents());
+  refusal('note must be the project-root RESUME-PROMPT.md', ['mark-wrapped', '--note', nested]);
+  const stale = new Date(Date.now() - 16 * 60 * 1000);
+  const future = new Date(Date.now() + 3 * 60 * 1000);
+  for (const written of [stale, future]) {
+    fs.writeFileSync(note, noteContents({ written }));
+    refusal('note written timestamp is stale');
+  }
+  fs.writeFileSync(note, noteContents());
+  for (const mtime of [stale, future]) {
+    fs.utimesSync(note, mtime, mtime);
+    refusal('note stale');
+  }
   const clockSkew = new Date(Date.now() + 60 * 1000);
+  fs.writeFileSync(note, noteContents({ written: clockSkew }));
   fs.utimesSync(note, clockSkew, clockSkew);
+  assert.match(success(f, ...args), /^marked=/);
+});
+
+test('mark-wrapped checks the exact branch against fresh Git facts', t => {
+  const f = fixture(t);
+  f.git(f.project, 'init', '--initial-branch=main');
+  const note = path.join(f.project, 'RESUME-PROMPT.md');
+  const args = ['mark-wrapped', '--note', note];
+  const facts = success(f, 'git-facts');
+  assert.match(facts, /^current_branch=main$/m);
+  f.git(f.project, 'symbolic-ref', 'HEAD', 'refs/heads/topic,one');
+  for (const branch of ['main', 'topic,one-extra', 'topic,one ']) {
+    fs.writeFileSync(note, noteContents({ facts: `current_branch=${branch}` }));
+    const result = helper(f, ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /ERROR: note must contain the current_branch line from git-facts/);
+    assert.ok(!fs.existsSync(path.join(f.config, 'dloop', 'markers')));
+  }
+  fs.writeFileSync(note, noteContents({ facts: success(f, 'git-facts') }).replaceAll('\n', '\r\n'));
+  assert.match(success(f, ...args), /^marked=/);
+});
+
+test('an offline wrap-up run succeeds outside Git when exclude prints not-git', t => {
+  const f = fixture(t);
+  const note = path.join(f.project, 'RESUME-PROMPT.md');
+  fs.writeFileSync(note, 'Git facts and release stamp pending\nresume here');
+  const facts = success(f, 'git-facts');
+  assert.match(facts, /^inside_git=no$/m);
+  const stamp = Object.fromEntries(success(f, 'stamp').split(/\r?\n/).map(line => line.split(/=(.*)/s, 2)));
+  fs.writeFileSync(note, `dloop ${stamp.dloop_version} (${stamp.plugin_commit}) · written ${new Date().toISOString()}\n${facts}\nresume here`);
+  assert.equal(success(f, 'exclude', 'RESUME-PROMPT.md'), 'not-git');
+  const args = ['mark-wrapped', '--note', note];
   const marker = success(f, ...args).slice('marked='.length);
   const data = JSON.parse(fs.readFileSync(marker, 'utf8'));
   assert.equal(data.project, f.project);
@@ -124,32 +180,18 @@ test('mark-wrapped checks the note location, release header and mtime', t => {
   assert.ok(Math.abs(Date.parse(data.wrapped_up_at) - Date.now()) < 5000);
 });
 
-test('conditional JSON creation falls back to exclusive writing on a filesystem without hard links', t => {
-  const f = fixture(t);
-  const file = path.join(f.config, 'dloop', 'fallback.json');
-  const code = `
-    const assert = require('node:assert/strict');
-    const fs = require('node:fs');
-    fs.linkSync = () => { throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' }); };
-    const { writeJson } = require(process.argv[1]);
-    writeJson(process.argv[2], { one: 1 }, { ifAbsent: true });
-    assert.throws(() => writeJson(process.argv[2], { two: 2 }, { ifAbsent: true }), { code: 'EEXIST' });
-  `;
-  const result = f.node('-e', [code, path.resolve(__dirname, 'lib/state.js'), file]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { one: 1 });
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['fallback.json']);
-});
-
-test('wrap-up instructions gate the success line on every receipt from the current run', () => {
+test('wrap-up instructions put filing and the handoff first and gate the final marker', () => {
   const command = fs.readFileSync(path.resolve(__dirname, '../commands/wrap-up.md'), 'utf8');
   assert.match(command, /^allowed-tools:.*\bAgent\b/m);
-  assert.match(command, /If either command fails or its output is missing, leave the existing note and marker alone/);
   assert.match(command, /same `--config-dir "<absolute path>"` as the dloop helper/);
+  assert.match(command, /## 2\. File[\s\S]+## 3\. Prepare the handoff[\s\S]+## 4\. Write the note[\s\S]+## 5\. Exclude/);
+  assert.match(command, /Write the merged draft[\s\S]+with `git-facts`, then with `stamp`/);
+  assert.match(command, /If either command fails or its output is missing, keep the\s+incomplete header/);
   const ending = command.split('## 6.')[1].split('**Wrapped up: run /clear now.**')[0];
+  assert.match(ending, /Do not run `mark-wrapped` if lesson filing has an unresolved stop or a required handoff check\s+failed or did not run/);
   for (const requirement of [
-    '`git-facts` and `stamp` succeeded', 'first line matches the stamp', '`exclude` printed `excluded=`',
-    '`mark-wrapped` printed `marked=`', 'Any required handoff check ran', 'had no unresolved stop',
+    '`git-facts` and `stamp` succeeded', 'first line matches the stamp', '`exclude` succeeded with `excluded=` or `not-git`',
+    '`mark-wrapped` succeeded and printed `marked=`', 'Any required handoff check passed', 'had no unresolved stop',
   ]) assert.ok(ending.includes(requirement), requirement);
 });
 

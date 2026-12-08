@@ -36,6 +36,11 @@ function gitFacts(project) {
         'HEAD...@{upstream}').split(/\s+/);
     }
   }
+  return facts;
+}
+
+function printGitFacts(project) {
+  const facts = gitFacts(project);
   print(`GIT FACTS (local refs, taken ${new Date().toISOString()})`);
   lines(facts);
   print('remote state not checked: use git ls-remote');
@@ -78,13 +83,25 @@ function markWrapped(config, project, note) {
   if (!info.isFile()) throw new Error('note missing');
   const contents = fs.readFileSync(note, 'utf8');
   if (!contents.trim()) throw new Error('note empty');
-  const firstLine = contents.split(/\r?\n/, 1)[0];
+  const [firstLine, ...body] = contents.split(/\r?\n/);
   const prefix = `dloop ${state.manifest.version}`;
   if (!firstLine.startsWith(prefix) || (firstLine.length > prefix.length && !/\s/.test(firstLine[prefix.length]))) {
     throw new Error('note must start with the running dloop version');
   }
   const now = Date.now();
-  if (info.mtimeMs < now - 30 * 60 * 1000 || info.mtimeMs > now + 2 * 60 * 1000) throw new Error('note stale');
+  const fresh = time => time >= now - 15 * 60 * 1000 && time <= now + 2 * 60 * 1000;
+  const written = /(?:^|\s)written\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00))(?=\s|$)/
+    .exec(firstLine)?.[1];
+  const writtenAt = Date.parse(written);
+  if (!Number.isFinite(writtenAt) || new Date(writtenAt).toISOString().slice(0, 19) !== written.slice(0, 19)) {
+    throw new Error('note must have a written timestamp in ISO UTC');
+  }
+  if (!fresh(writtenAt)) throw new Error('note written timestamp is stale');
+  if (!fresh(info.mtimeMs)) throw new Error('note stale');
+  const facts = gitFacts(project);
+  if (facts.inside_git === 'yes' && !body.includes(`current_branch=${facts.current_branch}`)) {
+    throw new Error('note must contain the current_branch line from git-facts');
+  }
   const file = state.markerPath(config, project);
   state.writeJson(file, {
     wrapped_up_at: new Date(now).toISOString(),
@@ -186,7 +203,7 @@ function main(args) {
         const { on, lessons, valid } = state.testingStatus(config);
         return print(on ? `testing=on lessons=${lessons} valid=${valid ? 'yes' : 'no'}` : 'testing=off');
       }
-      case 'git-facts': return gitFacts(project);
+      case 'git-facts': return printGitFacts(project);
       case 'setup-aliases': return aliases(config, false);
       case 'restore-v1-aliases': return aliases(config, true);
     }

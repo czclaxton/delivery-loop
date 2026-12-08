@@ -4,9 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const paths = require('../scripts/lib/paths');
-const { stamp, pluginRoot, markerPath } = require('../scripts/lib/state');
+const { stamp, pluginRoot, manifest, markerPath } = require('../scripts/lib/state');
 const { engineLine } = require('../scripts/dloop-engine');
-const { sessionFile, snapshot, saveBaseline, logHookError } = require('./session-state');
+const { logHookError } = require('./session-state');
 
 const contract = 'This session is the dloop orchestrator. Before any request that will change project files, ' +
   'load the `dloop:orchestration` skill and follow it: you plan and judge; implementation goes to ' +
@@ -29,14 +29,12 @@ function start(input) {
   const helperPath = quotedPath(path.join(pluginRoot, 'scripts', 'dloop-state.js'));
   const configArg = quotedPath(config);
   const helper = (script, profile) => `dloop helper: node ${script} --config-dir ${profile}`;
-  const release = stamp(config);
-  if (input.session_id !== undefined) {
-    try {
-      const file = sessionFile(config, input.session_id);
-      if (!fs.existsSync(file)) saveBaseline(file, snapshot(project));
-    } catch (error) {
-      logHookError(config, 'SessionStart', error);
-    }
+  let release;
+  try {
+    release = stamp(config);
+  } catch (error) {
+    logHookError(config, 'SessionStart', error);
+    release = { dloop_version: manifest.version, plugin_commit: 'unknown', plugin_root: pluginRoot };
   }
 
   let warning = '';
@@ -65,7 +63,8 @@ function start(input) {
   } catch {
     // Version drift must not prevent the rest of the context from loading.
   }
-  const stampLine = `dloop ${release.dloop_version} (${release.plugin_commit})`;
+  const commit = release.plugin_commit === 'unknown' ? 'commit unknown' : release.plugin_commit;
+  const stampLine = `dloop ${release.dloop_version} (${commit})`;
   const maxContext = 2000;
   const roomForHelper = maxContext - stampLine.length - contract.length - 4;
   const helperLine = [
@@ -81,7 +80,8 @@ function start(input) {
     core[0] += configLabel;
     remaining -= configLabel.length;
   }
-  const optional = [engine, `settings=${JSON.stringify(release.settings)}`, notice, testing.join('\n\n'), warning];
+  const settingsLine = release.settings && `settings=${JSON.stringify(release.settings)}`;
+  const optional = [engine, settingsLine, notice, testing.join('\n\n'), warning];
   const included = [];
   for (const index of [4, 0, 1, 3, 2]) {
     const section = optional[index];

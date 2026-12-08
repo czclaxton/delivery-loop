@@ -75,30 +75,13 @@ function readOptional(file) {
   }
 }
 
-function writeJson(file, data, { ifAbsent = false } = {}) {
+function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   const contents = `${JSON.stringify(data)}\n`;
   try {
     fs.writeFileSync(temporary, contents, { flag: 'wx' });
-    if (!ifAbsent) {
-      fs.renameSync(temporary, file);
-      return;
-    }
-    try {
-      fs.linkSync(temporary, file);
-    } catch (error) {
-      if (error.code === 'EEXIST') throw error;
-      const fd = fs.openSync(file, 'wx');
-      try {
-        fs.writeFileSync(fd, contents);
-      } catch (writeError) {
-        fs.closeSync(fd);
-        fs.unlinkSync(file);
-        throw writeError;
-      }
-      fs.closeSync(fd);
-    }
+    fs.renameSync(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });
   }

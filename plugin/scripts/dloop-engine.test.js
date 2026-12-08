@@ -118,10 +118,12 @@ test('failure and empty output cannot look successful when an earlier report exi
   }
 });
 
-test('zero exit with a non-empty diagnostic still reports ok', t => {
+test('a non-empty engine report can contain only a sign-in diagnostic', t => {
   const f = setup(t);
   f.env.DLOOP_FAKE = 'diagnostic';
-  checkRun(f.run('codex', 'review'), 'ok', 0);
+  const result = f.run('codex', 'review');
+  assert.match(result.stdout, /^ENGINE codex role=review .* out=/);
+  // The output artifact needs a content check before it serves as a review.
   assert.equal(fs.readFileSync(f.out, 'utf8'), 'not signed in');
 });
 

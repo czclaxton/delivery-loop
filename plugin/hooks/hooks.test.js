@@ -16,7 +16,6 @@ const release = {
 
 function setup(t, { git = false } = {}) {
   const f = fixture(t);
-  const sessions = path.join(f.config, 'dloop', 'sessions');
   const cache = path.join(f.config, 'dloop', 'engines.json');
   fs.mkdirSync(path.dirname(cache));
   fs.writeFileSync(cache, JSON.stringify(release));
@@ -36,25 +35,30 @@ function setup(t, { git = false } = {}) {
   const start = (extra) => hook('session-start', extra).hookSpecificOutput.additionalContext;
   const stop = (extra) => hook('stop-check', extra);
   let nextId = 0;
-  const append = (tool, sidechain = false) => fs.appendFileSync(transcript, JSON.stringify({
-    type: 'assistant', isSidechain: sidechain, message: { content: [{ id: `toolu-${++nextId}`, ...tool }] },
-  }) + '\n');
-  const write = (file, tool = 'Write', sidechain = false) => append({
+  const row = (type, content, isSidechain) => fs.appendFileSync(transcript,
+    JSON.stringify({ type, isSidechain, message: { content } }) + '\n');
+  const append = (tool, sidechain) => {
+    const id = `toolu-${++nextId}`;
+    row('assistant', [{ id, ...tool }], sidechain);
+    return id;
+  };
+  const write = (file, tool = 'Write', sidechain) => append({
     type: 'tool_use', name: tool, input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: file },
   }, sidechain);
-  const worker = (lane, tool = 'Agent', sidechain = false) => append({
-    type: 'tool_use', name: tool, input: { subagent_type: `dloop:${lane}`, description: 'Closing Review' },
+  const agent = (lane, { tool = 'Agent', description, prompt, sidechain } = {}) => append({
+    type: 'tool_use', name: tool, input: { subagent_type: `dloop:${lane}`, description, prompt },
   }, sidechain);
-  const shell = (command = 'git status', name = 'Bash') => append({
+  const result = (id, is_error, sidechain) => row('user',
+    [{ type: 'tool_result', tool_use_id: id, is_error }], sidechain);
+  const close = (options = {}) => result(agent('reviewer', { description: 'Closing review', ...options }));
+  const shell = (command, name = 'Bash') => append({
     type: 'tool_use', name, input: { command },
   });
-  const baseline = path.join(sessions, 'session-id.json');
-  const ack = path.join(sessions, 'session-id.acked');
-  return { ...f, input, sessions, cache, hook, start, stop, write, worker, append, shell, baseline, ack, transcript };
+  return { ...f, input, cache, hook, start, stop, write, row, agent, result, close, shell, transcript };
 }
 
-test('SessionStart injects ordered context, settings and testing path and keeps the first baseline', t => {
-  const f = setup(t, { git: true });
+test('SessionStart injects ordered context, settings and testing path', t => {
+  const f = setup(t);
   fs.writeFileSync(path.join(f.config, 'dloop-testing.md'), path.join(f.project, 'lessons.md'));
   const installed = path.join(f.config, 'plugins', 'cache', 'test-marketplace', 'dloop', '0.9.0');
   fs.mkdirSync(installed, { recursive: true });
@@ -63,7 +67,7 @@ test('SessionStart injects ordered context, settings and testing path and keeps 
   const context = f.start();
   assert.ok(context.length <= 2000);
   const pieces = [
-    /^dloop 0\.2\.0 \((?:[0-9a-f]+|unknown)\) · config /,
+    /^dloop 0\.2\.0 \((?:[0-9a-f]+|commit unknown)\) · config /,
     /This session is the dloop orchestrator/,
     /dloop helper: node ".*\/scripts\/dloop-state\.js" --config-dir "/,
     /Engines: codex codex fake, grok unavailable/,
@@ -78,19 +82,12 @@ test('SessionStart injects ordered context, settings and testing path and keeps 
     assert.ok(index > offset, `missing or unordered ${piece}`);
     offset = index;
   }
-  const baseline = path.join(f.sessions, 'session-id.json');
-  const saved = fs.readFileSync(baseline, 'utf8');
-  fs.writeFileSync(path.join(f.project, 'changed.txt'), 'changed');
-  f.start({ source: 'resume' });
-  assert.equal(fs.readFileSync(baseline, 'utf8'), saved);
-  f.start({ source: 'compact', session_id: 'new-id' });
-  assert.ok(fs.existsSync(path.join(f.sessions, 'new-id.json')));
 });
 
 test('SessionStart uses transcript-selected config and consumes only its own clear marker', t => {
   const f = setup(t);
   const note = path.join(f.project, 'RESUME-PROMPT.md');
-  fs.writeFileSync(note, 'dloop 0.2.0 (unknown) · written now\nsession handoff');
+  fs.writeFileSync(note, `dloop 0.2.0 (unknown) · written ${new Date().toISOString()}\nsession handoff`);
   const result = f.node(state, ['mark-wrapped', '--note', note]);
   assert.equal(result.status, 0, result.stdout);
   const marker = result.stdout.trim().slice('marked='.length);
@@ -114,7 +111,7 @@ test('SessionStart logs a failed clear-marker unlink without warning the user', 
 });
 
 test('SessionStart keeps the contract and helper on Git timeout and skips oversized settings', t => {
-  const f = setup(t, { git: true });
+  const f = setup(t);
   f.env.CLAUDE_PLUGIN_OPTION_CODEX_MODEL = 'x'.repeat(2100);
   const result = f.node('-e', [`
     const cp = require('node:child_process');
@@ -127,16 +124,25 @@ test('SessionStart keeps the contract and helper on Git timeout and skips oversi
   assert.equal(result.status, 0, result.stderr);
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   assert.ok(context.length <= 2000);
+  assert.match(context, /^dloop 0\.2\.0 \(commit unknown\)/);
   assert.match(context, /This session is the dloop orchestrator\..*Questions, explanations and conversation need none of this\./);
   assert.ok(context.includes(`dloop helper: node "${state.replaceAll('\\', '/')}" --config-dir "${f.config.replaceAll('\\', '/')}"`));
   assert.doesNotMatch(context, /^settings=/m);
-  assert.ok(!fs.existsSync(f.baseline));
-  const errors = path.join(f.config, 'dloop', 'hook-errors.log');
-  assert.match(fs.readFileSync(errors, 'utf8'), /SessionStart: fixture Git timed out/);
-  f.shell();
-  fs.writeFileSync(path.join(f.project, 'later.txt'), 'changed');
-  assert.equal(f.stop().decision, 'block');
-  assert.ok(fs.existsSync(f.baseline));
+});
+
+test('SessionStart sends the contract and a fallback release when stamp throws', t => {
+  const f = setup(t);
+  const result = f.node('-e', [`
+    require(process.argv[1]).stamp = () => { throw new Error('fixture stamp failed'); };
+    require(process.argv[2]);
+  `, path.resolve(__dirname, '../scripts/lib/state.js'), path.join(__dirname, 'session-start.js')],
+  { input: JSON.stringify(f.input) });
+  assert.equal(result.status, 0, result.stderr);
+  const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /^dloop 0\.2\.0 \(commit unknown\)/);
+  assert.match(context, /This session is the dloop orchestrator/);
+  assert.match(fs.readFileSync(path.join(f.config, 'dloop', 'hook-errors.log'), 'utf8'),
+    /SessionStart: fixture stamp failed/);
 });
 
 test('SessionStart sends context and a profile-specific hint after a cold detect timeout', t => {
@@ -217,142 +223,141 @@ test('SessionStart prints cached engines while refreshing a stale cache in the b
   assert.match(f.start(), /Engines: codex codex fake, grok grok fake/);
 });
 
-test('Stop allows unchanged and excluded files, blocks for changes and acknowledges one fingerprint', t => {
-  const f = setup(t, { git: true });
-  assert.equal(f.node(state, ['exclude', 'local.txt']).status, 0);
-  f.start();
-  for (const file of ['PLAN.md', 'RESUME-PROMPT.md', 'local.txt']) {
-    fs.writeFileSync(path.join(f.project, file), 'process only');
+test('Stop exempts process files at any depth and ignores sidechain builds', t => {
+  const f = setup(t);
+  f.write('RESUME-PROMPT.md', 'Write', false);
+  f.write('docs/PLAN.md', 'Edit');
+  f.write('docs\\notes\\RESUME-PROMPT.md', 'MultiEdit');
+  f.write('src/index.js', 'Edit', true);
+  f.agent('complex', { sidechain: true });
+  assert.equal(f.stop(), null);
+});
+
+test('Stop counts the configured build tools without reading Git or project files', t => {
+  const f = setup(t);
+  const builds = [
+    () => f.write('src/index.js'),
+    () => f.write('src/index.js', 'Edit'),
+    () => f.write('src/index.js', 'MultiEdit'),
+    () => f.write('notes.ipynb', 'NotebookEdit'),
+    () => f.agent('routine'),
+    () => f.agent('complex', { tool: 'Task' }),
+    () => f.agent('critical'),
+    () => f.shell('node "dloop-engine.js" run --engine codex --role build'),
+    () => f.shell('node dloop-engine.js run --role build', 'PowerShell'),
+  ];
+  for (const build of builds) {
+    f.row('user', 'Build another change', false);
+    build();
+    assert.equal(f.stop().decision, 'block');
+    f.close({ tool: 'Task', description: '  CLOSING REVIEW of the change' });
+    assert.equal(f.stop(), null);
   }
-  assert.equal(f.stop({ stop_hook_active: false }), null);
-  const source = path.join(f.project, 'source.txt');
-  fs.writeFileSync(source, 'new work');
-  f.write(source);
-  assert.equal(f.stop({ stop_hook_active: false }).decision, 'block');
-  const first = JSON.parse(fs.readFileSync(f.ack, 'utf8')).blocked;
-  assert.match(first, /^[a-f0-9]{64}$/);
-  const more = path.join(f.project, 'more.txt');
-  fs.writeFileSync(more, 'more new work');
-  assert.equal(f.stop({ stop_hook_active: true }).decision, 'block');
-  const second = JSON.parse(fs.readFileSync(f.ack, 'utf8')).blocked;
-  assert.notEqual(first, second);
+});
+
+test('Stop rejects consults and requires a matching successful main-thread closing result', t => {
+  const f = setup(t);
+  f.write('src/index.js');
+  for (const description of ['Design consult', 'Not a closing review', 'Closing reviewer advice', undefined]) {
+    f.close({ description, prompt: 'This consult is about the closing review.' });
+    assert.equal(f.stop().decision, 'block', description);
+  }
+  const failed = f.agent('reviewer', { description: 'Closing review' });
+  f.result(failed, true);
+  assert.equal(f.stop().decision, 'block');
+  f.close({ sidechain: true });
+  assert.equal(f.stop().decision, 'block');
+  const review = f.agent('reviewer', { description: 'Closing review' });
+  f.result('unrelated-id');
+  f.result(review, false, true);
+  assert.equal(f.stop().decision, 'block');
+  f.result(review, false, false);
+  assert.equal(f.stop(), null);
+});
+
+test('Stop allows git status after a review and requires a new review after another write', t => {
+  const f = setup(t);
+  f.write('src/index.js');
+  f.close();
+  f.shell('git status');
+  assert.equal(f.stop(), null);
+  const oldReview = f.agent('reviewer', { description: 'Closing review' });
+  f.write('src/new.js');
+  f.result(oldReview);
+  assert.equal(f.stop().decision, 'block');
+});
+
+test('Stop allows a question-only turn with ordinary shell calls in a dirty repo and outside Git', t => {
+  for (const git of [true, false]) {
+    const f = setup(t, { git });
+    fs.writeFileSync(path.join(f.project, 'other-session.txt'), 'synthetic change');
+    f.row('user', 'What changed?');
+    f.shell('git status');
+    f.shell('Get-ChildItem', 'PowerShell');
+    f.shell('node dloop-engine.js run --role review');
+    f.shell('node other-script.js --role build');
+    f.shell('node dloop-engine.js run --role builder');
+    assert.equal(f.stop(), null);
+  }
+});
+
+test('Stop resets only for a main-thread user string or text item', t => {
+  const f = setup(t);
+  const build = f.write('src/index.js');
+  f.result(build);
+  f.row('user', [{ type: 'text', text: 'Sidechain question?' }], true);
+  assert.equal(f.stop().decision, 'block');
+  f.row('user', [{ type: 'text', text: 'What changed?' }]);
+  f.shell('git status');
+  assert.equal(f.stop(), null);
+  f.write('src/other.js');
+  assert.equal(f.stop().decision, 'block');
+  f.row('user', 'Another question?', false);
+  assert.equal(f.stop(), null);
+});
+
+test('Stop blocks with the prescribed reason and allows a stop hook follow-up', t => {
+  const f = setup(t);
+  f.write('src/index.js');
+  assert.deepEqual(f.stop({ stop_hook_active: false }), {
+    decision: 'block',
+    reason: 'dloop: this turn built or edited project files and no closing review by dloop:reviewer ' +
+      'followed. Get the closing review now, or tell the user plainly that no closing review was obtained and why.',
+  });
+  f.write('src/new.js');
   assert.equal(f.stop({ stop_hook_active: true }), null);
-  assert.deepEqual(JSON.parse(fs.readFileSync(f.ack, 'utf8')), { acknowledged: second });
-  assert.equal(f.stop({ stop_hook_active: false }), null);
-  fs.unlinkSync(source);
-  fs.unlinkSync(more);
-  assert.equal(f.stop(), null);
-  fs.writeFileSync(source, 'new work');
-  fs.writeFileSync(more, 'more new work');
-  assert.equal(f.stop({ stop_hook_active: false }).decision, 'block');
 });
 
-test('Stop requires a reviewer after the last main-thread edit, worker call and adapter build', t => {
-  const f = setup(t, { git: true });
-  f.start();
-  const source = path.join(f.project, 'source.txt');
-  fs.writeFileSync(source, 'new work');
-  f.worker('reviewer');
-  f.write(source, 'Edit');
-  f.worker('reviewer', 'Agent', true);
-  assert.equal(f.stop().decision, 'block');
-  f.worker('reviewer', 'Task');
-  assert.equal(f.stop(), null);
-  f.worker('complex');
-  assert.equal(f.stop(), null);
-  fs.appendFileSync(source, ' from worker');
-  assert.equal(f.stop().decision, 'block');
-  f.worker('reviewer');
-  f.shell('node "dloop-engine.js" run --engine codex --role build');
-  assert.equal(f.stop().decision, 'block');
-  f.worker('reviewer');
-  f.write(path.join(f.project, 'PLAN.md'));
-  f.write(source, 'MultiEdit', true);
-  assert.equal(f.stop(), null);
-});
-
-test('Stop ignores a consult and a truncated row when a Bash edit makes a Git session dirty', t => {
-  const f = setup(t, { git: true });
-  f.start();
-  const source = path.join(f.project, 'source.txt');
-  fs.writeFileSync(source, 'new work');
-  f.write(source);
-  f.append({ type: 'tool_use', name: 'Agent', input: { subagent_type: 'dloop:reviewer', description: 'Design consult' } });
-  f.shell('printf x >> source.txt');
-  fs.appendFileSync(source, 'x');
+test('Stop skips truncated and unparseable rows and logs one line for an internal failure', t => {
+  const f = setup(t);
+  fs.appendFileSync(f.transcript, 'corrupt row\n');
+  f.write('src/index.js');
   fs.appendFileSync(f.transcript, '{"type":');
   assert.equal(f.stop().decision, 'block');
-  assert.ok(!fs.existsSync(path.join(f.config, 'dloop', 'hook-errors.log')));
-});
-
-test('Stop creates a missing baseline and allows a separate question-only session', t => {
-  const f = setup(t, { git: true });
-  const otherTranscript = path.join(path.dirname(f.transcript), 'question.jsonl');
-  fs.writeFileSync(otherTranscript, '{"type":"user","message":{"content":"What changed?"}}\n');
-  const other = { session_id: 'question', transcript_path: otherTranscript };
-  f.start(other);
-  fs.writeFileSync(path.join(f.project, 'first.txt'), 'existing work');
-  f.shell('Set-Content first.txt work', 'PowerShell');
-  assert.equal(f.stop(other), null);
-  assert.equal(f.stop({ stop_hook_active: true }).decision, 'block');
-  assert.ok(fs.existsSync(f.baseline));
-  assert.equal(f.stop().decision, 'block');
-});
-
-test('Stop binds a closing review to reviewed content across a revert and redo', t => {
-  const f = setup(t, { git: true });
-  f.start();
-  const source = path.join(f.project, 'source.txt');
-  fs.writeFileSync(source, 'reviewed');
-  f.write(source);
-  f.append({ id: 'toolu-z', type: 'tool_use', name: 'Agent', input: {
-    subagent_type: 'dloop:reviewer', prompt: 'Please run the CLOSING REVIEW',
-  } });
-  assert.equal(f.stop(), null);
-  const review = JSON.parse(fs.readFileSync(f.baseline, 'utf8')).review;
-  assert.equal(review.reviewToolUseId, 'toolu-z');
-  assert.match(review.fingerprint, /^[a-f0-9]{64}$/);
-  fs.unlinkSync(source);
-  f.shell('rm source.txt');
-  assert.equal(f.stop(), null);
-  fs.writeFileSync(source, 'reviewed');
-  f.shell('redo reviewed content');
-  assert.equal(f.stop(), null);
-  fs.writeFileSync(source, 'unreviewed');
-  assert.equal(f.stop().decision, 'block');
-  f.append({ id: 'toolu-a', type: 'tool_use', name: 'Task', input: {
-    subagent_type: 'dloop:reviewer', description: 'Closing review of the update',
-  } });
-  assert.equal(f.stop(), null);
-  assert.equal(JSON.parse(fs.readFileSync(f.baseline, 'utf8')).review.reviewToolUseId, 'toolu-a');
-});
-
-test('Stop uses main-thread writes outside Git and logs internal failures while allowing', t => {
-  const f = setup(t);
-  f.start();
-  f.write('RESUME-PROMPT.md');
-  f.write('other.txt', 'Edit', true);
-  assert.equal(f.stop(), null);
-  f.write('notebook.ipynb', 'NotebookEdit');
-  assert.equal(f.stop().decision, 'block');
-  f.worker('reviewer');
-  assert.equal(f.stop(), null);
-  f.write('new-file.txt', 'Write');
-  assert.equal(f.stop().decision, 'block');
-  assert.equal(f.stop({ transcript_path: path.join(f.project, 'missing.jsonl') }), null);
   const errorLog = path.join(f.config, 'dloop', 'hook-errors.log');
+  assert.ok(!fs.existsSync(errorLog));
+  assert.equal(f.stop({ transcript_path: path.join(f.project, 'missing.jsonl') }), null);
   assert.equal(fs.readFileSync(errorLog, 'utf8').trim().split('\n').length, 1);
   assert.match(fs.readFileSync(errorLog, 'utf8'), /Stop:.*ENOENT/);
 });
 
-test('Stop uses Bash and PowerShell calls as change evidence outside Git', t => {
+test('Stop streams a 50 MB transcript in less than five seconds', t => {
   const f = setup(t);
-  f.shell('printf x > source.txt');
+  const row = JSON.stringify({ type: 'assistant', message: { content: 'x'.repeat(470) } }) + '\n';
+  const block = row.repeat(2000);
+  const fd = fs.openSync(f.transcript, 'a');
+  try {
+    for (let bytes = 0; bytes < 50 * 1024 * 1024; bytes += block.length) fs.writeFileSync(fd, block);
+  } finally {
+    fs.closeSync(fd);
+  }
+  f.row('user', 'Build the project');
+  f.write('src/index.js');
+  const before = performance.now();
   assert.equal(f.stop().decision, 'block');
-  f.worker('reviewer');
-  assert.equal(f.stop(), null);
-  f.shell('Set-Content source.txt y', 'PowerShell');
-  assert.equal(f.stop().decision, 'block');
+  const elapsed = performance.now() - before;
+  t.diagnostic('50 MB stop time: ' + elapsed.toFixed(0) + ' ms');
+  assert.ok(elapsed < 5000, 'Stop took ' + elapsed.toFixed(0) + ' ms');
 });
 
 test('PreToolUse denies listed worker writes and logs one sanitized-fixture input sample', t => {

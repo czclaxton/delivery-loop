@@ -58,7 +58,7 @@ For a user watching costs who pays for Fable per use, treat `complex` as the cei
 
 Consult `reviewer` at commitment boundaries. This means either a choice would become expensive to reverse once building starts or the same problem has survived two different attempts. Send the decision, the constraints and the alternatives weighed. Ask for one ruling, the reason and the risk that decides it, in fewer than 300 words. The agent can inspect source but cannot build.
 
-Use a description containing “closing review” when dispatching the closing review. Keep that phrase out of both the description and the prompt when dispatching a consult.
+Start the closing-review dispatch's description with “Closing review”. Give consults a description such as “Design consult”.
 
 Once all tasks for a deliverable are finished and checked, obtain its closing review exactly once, before announcing completion. Include the diff in the brief as text or as the path to a saved diff file, since `reviewer` has no tool to generate it. List the paths of all new files, including new tests. Include the user's stated goal, constraints and alternatives weighed. Ask for a fresh reading of the full change against that brief, setting the conversation aside. The rulings are release, repair first or reconsider. Follow the ruling, including dispatching and checking any required repairs, or explain your disagreement to the user. Never silently discard it.
 

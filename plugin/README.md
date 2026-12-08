@@ -41,7 +41,11 @@ Try “Add a subtotal to the invoice preview and check an empty invoice.” The 
 
 The agent cannot see your conversation. Give it **Objective**, **Files**, **Interfaces**, **Constraints** and **Verification**, in order, covering the change, paths, contracts, limits and commands that demonstrate success.
 
-Session start automatically supplies the orchestration workflow, release stamp, helper, engine availability and settings. For requests that change project files, the session loads the orchestration skill, delegates implementation and gets a closing review. The Stop hook ties the closing review to the observed project state and blocks once for an unreviewed change while that state persists. If a dloop worker's Bash hook supplies its agent type, a guard denies listed Git and GitHub write commands.
+Session start automatically supplies the orchestration workflow, release stamp, helper, engine availability and settings. For requests that change project files, the session loads the orchestration skill, delegates implementation and gets a closing review.
+
+The Stop hook streams the main-thread transcript. It checks the turn since the latest user message for file-editing tools, builder dispatches and adapter calls with `--role build`. Writes to `PLAN.md` and `RESUME-PROMPT.md` at any depth are exempt. A closing review needs a `dloop:reviewer` dispatch whose description starts with “Closing review” after the last build event and a matching result without a tool error. The hook blocks once per turn and allows the follow-up stop when `stop_hook_active` is true. It uses only the transcript, with no Git calls or file hashing. On internal errors it allows the stop and writes one line to `hook-errors.log` in the dloop state directory.
+
+If a dloop worker's Bash hook supplies its agent type, a guard denies listed Git and GitHub write commands.
 
 The orchestration skill routes available Codex and Grok runs through the adapter. Project or user instructions can guide engine selection. [External engines](skills/orchestration/SKILL.md#external-engines)
 
@@ -64,7 +68,7 @@ Run `/dloop:plan` to turn a request into a five-part spec. It asks about one dec
 
 If you break off early or required facts are unavailable, the command identifies the gaps and labels anything saved as incomplete. If writing or excluding the file fails, it tells you what failed and shows the spec in chat without claiming a successful save. Planning ends with the spec. Routing, building and the closing review happen when you take up the work.
 
-Run `/wrap-up` before `/clear`. After a session with work, it updates `RESUME-PROMPT.md` in the project root, carries forward existing threads, records current local Git facts and keeps the file local. The helper records wrap-up for that project after the note is written and excluded. Wrap-up runs any handoff check required by your instructions. Its last line tells you whether the core steps and any lesson filing succeeded or what would be lost by clearing.
+Run `/wrap-up` before `/clear`. It files eligible lessons and runs any required handoff check before updating the project-root `RESUME-PROMPT.md`. It carries forward existing threads, adds current local Git facts and excludes the note in Git repositories. The helper records wrap-up last, after the required checks succeed. It verifies the freshness of the note's timestamp and modification time, and it checks the branch line against fresh Git facts in a repository. The last line tells you whether wrap-up succeeded or what clearing would lose.
 
 After a clear, the SessionStart hook consumes the marker for the current project or warns when it finds none. Ask for `/catch-up` whenever you want a project briefing. It reads the resume note if present, inspects Git state and summarizes open items and the next step.
 
