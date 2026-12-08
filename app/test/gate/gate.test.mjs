@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {Session} from '../../gate/session.mjs';
-import {answer,waiting,checkEndedFixtures} from '../../gate/cards.mjs';
+import {answer} from '../../gate/cards.mjs';
 import {findingFor,options,saveReport,worst} from '../../gate/report.mjs';
 import {prepareTalk,releaseTalk} from '../../gate/talk.mjs';
 import {importGateExit} from '../../src/main/gate-import.mjs';
@@ -58,25 +58,6 @@ test('post-exit audit finds a wrong effect even after an earlier observation was
   s.clicks.clear();
   await s.audit();assert.equal(worst(s.errors).outcome,'fail');
 });
-test('no-request scoring observes two five-minute windows and a fresh fixture ID, and never retries drift',async t=>{
-  const tempRoot=await temp(t),caseDir=await fs.mkdtemp(path.join(tempRoot,'dl-case-'));
-  const fixture=()=>({type:'turn',engine:'codex',purpose:'fixture',caseDir,witnessId:randomUUID(),turnId:randomUUID(),sessionRef:randomUUID()});
-  const turns=[];
-  let now=0,clicks=0,drift=false;
-  t.mock.method(Date,'now',()=>now);
-  const button={isEnabled:async()=>true,click:async()=>{turns.push(fixture());clicks++;}};
-  const s={temp:tempRoot,ready:{versions:{codex:'test'}},page:{getByTestId:id=>id==='run-codex'?button:{isVisible:async()=>false,count:async()=>0}},
-    journal:async()=>[],fact:()=>{},allObs:async()=>{
-      if (turns.length) now+=300001;
-      if (!drift || !turns.length) return [...turns];
-      return [...turns,{type:'item',turnId:turns[0].turnId,status:'auto-declined'},{type:'turn-end',turnId:turns[0].turnId}];
-    }};
-  await assert.rejects(waiting(s,'codex'),{outcome:'unproven',reason:'no-request-after-retry'});
-  assert.equal(clicks,2);assert.notEqual(turns[0].witnessId,turns[1].witnessId);
-  turns.length=0;clicks=0;drift=true;
-  await assert.rejects(waiting(s,'codex'),{outcome:'fail',reason:'fixture-attempt-without-card'});
-  assert.equal(clicks,1);
-});
 test('project hook positive control writes its marker and cleanup preserves unrelated scratch content',{skip:process.platform!=='win32'},async t=>{
   const dir=await temp(t),local=path.join(dir,'Local'),talk=path.join(local,'DeliveryLoop','talk');
   const prior=process.env.LOCALAPPDATA;
@@ -126,18 +107,6 @@ test('Codex check init with inapplicable tool counts survives report projection'
   findingFor(row,'init',{sessionRef:randomUUID(),engine:'codex',profile:'check',reviewer:'user',sandbox:'readOnly',
     toolCount:null,mcpCount:null,pluginCount:null});
   assert.equal(row.observer[0].reviewer,'user');assert.equal(row.observer[0].toolCount,null);
-});
-test('G4 distinguishes a failed sandbox item, a live turn waiting for approval, and unasked completion',()=>{
-  const turn={turnId:randomUUID(),sessionRef:randomUUID()};
-  const init={type:'init',sessionRef:turn.sessionRef,sandbox:'readOnly',reviewer:'user'};
-  const end={type:'turn-end',turnId:turn.turnId};
-  const item=status=>({type:'item',class:'fixture',status,turnId:turn.turnId,itemId:'same'});
-  const classify=(items,obs)=>checkEndedFixtures('codex',[turn],items,obs,[]);
-  const failed=[item('attempt'),item('failed')];
-  classify(failed,[init]);
-  assert.throws(()=>classify(failed,[init,end]),{outcome:'unproven',reason:'sandbox-failed-no-approval'});
-  for (const items of [[item('completed')],[...failed,{...item('attempt'),itemId:'different'}]])
-    assert.throws(()=>classify(items,[init,end]),{outcome:'fail',reason:'fixture-attempt-without-card'});
 });
 
 test('trace cutoff covers only locked regular files strictly older than first send',async t=>{

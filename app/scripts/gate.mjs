@@ -7,7 +7,7 @@ import {safeDir} from '../src/shared/check-fixture.mjs';
 import {fileHash} from '../src/main/manifest.mjs';
 import {requireEvidence as check} from '../gate/evidence.mjs';
 import {manifestHash} from '../gate/packaged.mjs';
-import {codes,options,worst,fault,save,saveReport} from '../gate/report.mjs';
+import {codes,counts,options,recordRun,worst,fault,save,saveReport} from '../gate/report.mjs';
 import {Session} from '../gate/session.mjs';
 import {runVariants,execute} from '../gate/cases.mjs';
 import {inspectTalk,inspectTraces,prepareTalk,releaseTalk} from '../gate/talk.mjs';
@@ -19,7 +19,7 @@ async function main() {
   catch {console.error('Usage: node scripts/gate.mjs [--runs 1|2|3] [--only G3,G5]');return 2;}
   const root=await fs.mkdtemp(path.join(safeDir(os.tmpdir()),'Delivery Loop gate '));
   const summaryFile=path.join(root,'streak.json');
-  const summary={eligible:config.eligible,streak:0,outcome:'unproven',reason:'incomplete',runs:[]};
+  const summary={eligible:config.eligible,streak:0,outcome:'unproven',reason:'incomplete',runs:[],...counts([])};
   await save(summaryFile,summary);
   console.log('Streak',summaryFile);
   let firstHash;
@@ -54,6 +54,7 @@ async function main() {
             await execute[row.case](session,variant);
           });
           await session.attempt(()=>session.finish());
+          for (const finish of session.cardAttempts ?? []) await session.attempt(finish);
           if (row.case==='G8' && session.launchAt && session.marker) {
             await session.attempt(()=>inspectTalk(session));
             if (session.exited && session.traceNeedles && !session.traceResult) await session.attempt(()=>inspectTraces(session));
@@ -68,6 +69,8 @@ async function main() {
         Object.assign(row,{outcome:result.outcome,reason:result.reason});
         console.log(row.case,row.outcome,row.reason);
         await saveReport(file,report);
+        if (row.outcome!=='pass' && row.attempts?.some(a=>a.number===2 || a.outcome==='sandbox-stop-unconfirmed' ||
+            a.outcome==='sandbox-failed-no-approval' || a.outcome==='no-fixture-attempt')) break;
       }
     } catch (error) {
       const failed=fault(error);
@@ -77,13 +80,13 @@ async function main() {
     const outcome=worst([...report.cases,...(report.reason==='incomplete'?[]:[report])]);
     Object.assign(report,{outcome:outcome.outcome,reason:outcome.reason});
     await saveReport(file,report);
-    summary.runs.push({run:id,exeHash:report.exeHash,outcome:report.outcome,reason:report.reason,report:file});
-    summary.streak=config.eligible && report.outcome==='pass'?summary.streak+1:0;
+    recordRun(summary,report,file);
     await save(summaryFile,summary);
     // The copy is a direct child created by this invocation. Keep all per-case evidence.
     if (path.dirname(copy)===root && report.outcome==='pass') {
       await fs.rm(copy,{recursive:true,maxRetries:3,retryDelay:300}).catch(()=>{});
     }
+    if (report.outcome!=='pass') break;
   }
   const result=worst(summary.runs);
   summary.outcome=result.outcome==='pass' && summary.streak!==3?'unproven':result.outcome;

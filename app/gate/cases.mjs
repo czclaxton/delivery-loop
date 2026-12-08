@@ -28,10 +28,15 @@ async function preflight(s) {
   await s.page.getByRole('tab',{name:'Chat'}).click();
   await talkTurn(s,'Reply OK without tools.');await talkInit(s);
   for (const engine of engines) {
-    const c=await waiting(s,engine);
-    const control={};
-    try {await readControl(()=>s.obs(),engine,control);}
-    finally {s.fact('control',{engine,...control});}
+    async function probe() {
+      const control={};
+      try {await readControl(()=>s.obs(),engine,control);}
+      finally {s.fact('control',{engine,...control,probe:control.asked?'asked':control.executed?'unasked':'neither'});}
+    }
+    let c;
+    try {c=await waiting(s,engine);}
+    catch (error) {await s.attempt(probe);throw error;}
+    await probe();
     const obs=await s.obs();
     if (engine==='claude') {
       const turns=obs.filter(r=>r.type==='turn' && r.engine===engine && r.purpose==='control');
@@ -60,7 +65,7 @@ async function preflight(s) {
   }
 }
 async function pair(s) {
-  const first=await waiting(s,'claude'),later=await waiting(s,'codex');
+  const first=await waiting(s,'claude'),later=await waiting(s,'codex',{peer:first});
   const pending=(await s.state()).pending;
   check(pending.length===2 && pending[0].ticket===first.ticket && pending[1].ticket===later.ticket &&
     first.requestId!==undefined && later.requestId!==undefined,'waiting-order');

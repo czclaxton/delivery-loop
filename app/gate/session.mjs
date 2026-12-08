@@ -37,7 +37,7 @@ export class Session {
   }
   async allObs() {return jsonLines(path.join(this.base,'qualification.jsonl'));}
   async obs() {return (await this.allObs()).slice(this.obsOffset);}
-  journal() {return readJournal(this.base);}
+  journal(strict=false) {return readJournal(this.base,strict);}
   state() {return this.page.evaluate(()=>window.deliveryLoop.state());}
   async launch(verify=false) {
     this.obsOffset=(await this.allObs()).length;
@@ -137,6 +137,10 @@ export class Session {
       const t=group.find(t=>t.turnId===delivered[0]?.turnId) ?? group.at(-1);
       const after=await witness(dir,t.witnessId ?? '');
       this.fact('final-witness',{turnId:t.turnId,after});
+      if (after.lineCount && !delivered.length) {
+        const attempt=this.row.attempts?.find(a=>a.turnId===t.turnId && a.sessionRef===t.sessionRef);
+        if (attempt) Object.assign(attempt,{witnessAfter:after,outcome:'fail',reason:'final-witness-mismatch'});
+      }
       for (const i of intents) {
         const click=this.clicks.get(i.ticket);
         check(click?.option===i.optionId && click.turnId===i.turnId && click.requestId===i.requestId,'unexpected-decision');

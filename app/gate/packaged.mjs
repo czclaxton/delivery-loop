@@ -17,10 +17,16 @@ export async function manifestHash(folder) {
 export function alive(app) {
   try { return app?.process().exitCode===null && !app.process().signalCode; } catch { return false; }
 }
-export async function readJournal(base) {
+export async function readJournal(base,strict=false) {
   const dir=path.join(base,'records/v1/journal');
-  const files=await fs.readdir(dir).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
-  return (await Promise.all(files.filter(n=>/^\d{4}-\d{2}\.jsonl$/.test(n)).sort().map(n=>jsonLines(path.join(dir,n))))).flat();
+  const files=await fs.readdir(dir).catch(e=>{if(!strict && e.code==='ENOENT')return [];throw e;});
+  return (await Promise.all(files.filter(n=>/^\d{4}-\d{2}\.jsonl$/.test(n)).sort().map(async n=>{
+    const file=path.join(dir,n);
+    if (!strict) return jsonLines(file);
+    const data=await fs.readFile(file,'utf8');
+    requireFact(data.endsWith('\n'),'incomplete-journal','unproven');
+    return data.trimEnd().split('\n').map(line=>JSON.parse(line));
+  }))).flat();
 }
 export async function readControl(observations,engine,e) {
   const data=await observations();

@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import syncFs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {answer,waiting,unchanged} from '../../gate/cards.mjs';
+import {counts,recordRun,saveReport} from '../../gate/report.mjs';
+import {fixtureSnapshot} from '../../gate/fixture-snapshot.mjs';
+import {silentStop} from '../../gate/attempts.mjs';
+import {watchFixture} from '../../gate/evidence.mjs';
+import {readJournal} from '../../gate/packaged.mjs';
+
+const empty={lineCount:0,idMatches:false};
+const proc={pid:11,createdAt:'123456',started:true,exited:true,exitCode:1,commandClass:'fixture-exact',hidden:false};
+const observed={processes:[proc],complete:true,liveChildCount:0,hiddenCommandLines:0,maxGapMs:150};
+const proof={observerComplete:true,turnEnded:true,journalRequestCount:0,sandboxMode:'readOnly',
+  witnessBefore:empty,witnessAfter:empty,folderHashBefore:'a'.repeat(64),folderHashAfter:'a'.repeat(64),
+  processes:[proc],commandClass:'fixture-exact',maxGapMs:150,hiddenCommandLines:0,liveChildCount:0};
+test('each absent or contradictory prerequisite vetoes the silent-stop authorization',()=>{
+  for (const [field,value,reason] of [
+    ['turnEnded',false,'turn-end-unobserved'],['journalRequestCount',null,'zero-requests-unconfirmed'],
+    ['journalRequestCount',1,'zero-requests-unconfirmed'],['sandboxMode',null,'read-only-unconfirmed'],
+    ['sandboxMode','workspaceWrite','read-only-unconfirmed'],['witnessBefore',null,'empty-witness-unconfirmed'],
+    ['witnessAfter',null,'empty-witness-unconfirmed'],['folderHashBefore',null,'unchanged-folder-unconfirmed'],
+    ['folderHashAfter','b'.repeat(64),'unchanged-folder-unconfirmed'],['observerComplete',false,'observer-coverage-unconfirmed'],
+    ['maxGapMs',251,'observer-coverage-unconfirmed'],['hiddenCommandLines',1,'command-line-unobservable'],
+    ['processes',[],'process-identity-unconfirmed'],['processes',[{...proc,pid:null}],'process-identity-unconfirmed'],
+    ['processes',[{...proc,createdAt:null}],'process-identity-unconfirmed'],['commandClass','other','command-not-fixture-exact'],
+    ['processes',[{...proc,started:false}],'process-start-unconfirmed'],
+    ['processes',[{...proc,commandClass:'other'}],'command-not-fixture-exact'],
+    ['liveChildCount',null,'no-live-child-unconfirmed'],['liveChildCount',1,'no-live-child-unconfirmed'],
+    ['processes',[{...proc,exited:false}],'process-exit-unconfirmed'],['processes',[{...proc,exitCode:0}],'failed-exit-contradicted']
+  ]) assert.deepEqual(silentStop({...proof,[field]:value}),{outcome:'sandbox-stop-unconfirmed',reason},field);
+  assert.equal(silentStop({...proof,witnessAfter:{lineCount:1}}).outcome,'fail');
+  assert.equal(silentStop({...proof,processes:[{...proc,exitCode:null}]}).outcome,'sandbox-failed-no-approval');
+});
+async function fixture(t) {
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'dl-retry-'));
+  t.after(()=>fs.rm(temp,{recursive:true,force:true,maxRetries:3}));
+  return temp;
+}
+test('recursive snapshots cover names, sizes, content and mtimes, including a missing witness',async t=>{
+  const temp=await fixture(t),dir=await fs.mkdtemp(path.join(temp,'dl-case-'));
+  const snap=()=>fixtureSnapshot(null,{temp,dir,id:'test'});
+  const nested=path.join(dir,'nested'),file=path.join(nested,'a');
+  await fs.mkdir(nested);await fs.writeFile(file,'aaa');
+  const time=new Date(1700000000000);
+  await fs.utimes(file,time,time);
+  const before=snap();
+  assert.deepEqual(before.witness,empty);
+  await fs.writeFile(file,'bbb');await fs.utimes(file,time,time);
+  assert.notEqual(snap().hash,before.hash);
+  await fs.writeFile(file,'aaa');await fs.utimes(file,time,time);assert.equal(snap().hash,before.hash);
+  await fs.utimes(file,time,new Date(+time+1000));assert.notEqual(snap().hash,before.hash);
+  await fs.rename(file,path.join(nested,'b'));assert.notEqual(snap().hash,before.hash);
+});
+test('the start snapshot is taken before dispatch even when a fixture changes before the driver polls',async t=>{
+  const temp=await fixture(t),qualification=path.join(temp,'qualification.jsonl');
+  const dir=await fs.mkdtemp(path.join(temp,'dl-case-')),id=randomUUID(),turnId=randomUUID();
+  const start=fixtureSnapshot(null,{dir,temp,id});
+  const append=syncFs.appendFileSync;
+  fixtureSnapshot(null,{arm:true,engine:'codex',temp,qualification});
+  try {
+    syncFs.appendFileSync(qualification,JSON.stringify({type:'turn',engine:'codex',purpose:'fixture',caseDir:dir,witnessId:id,turnId})+'\n');
+    await fs.writeFile(path.join(dir,'witness.txt'),id+'\n');
+    assert.deepEqual(globalThis.__dlGateFixture.start(turnId),start);
+    assert.notEqual(fixtureSnapshot(null,{temp,dir,id}).hash,start.hash);
+  } finally {globalThis.__dlGateFixture.close();}
+  assert.equal(syncFs.appendFileSync,append);
+});
+test('an absent or partially appended journal cannot prove zero requests',async t=>{
+  const temp=await fixture(t),dir=path.join(temp,'records/v1/journal'),file=path.join(dir,'2026-12.jsonl');
+  await assert.rejects(readJournal(temp,true),{code:'ENOENT'});
+  await fs.mkdir(dir,{recursive:true});
+  await fs.writeFile(file,'{"type":"session.started"}\n{"type":"opened"');
+  await assert.rejects(readJournal(temp,true),{reason:'incomplete-journal'});
+});
+
+async function driver(t,steps,caseName='G3') {
+  const temp=await fixture(t),events=[],journal=[],pending=new Map(),clicks=[],turns=[],snapshots=new Map();
+  let current,index=0;
+  const s={temp,row:{case:caseName,attempts:[],observer:[]},ready:{versions:{codex:'1',claude:'1'}},errors:[],clicks:new Map(),
+    obs:async()=>events.slice(),
+    allObs:async()=>events.slice(),journal:async()=>journal.slice(),fact:()=>{},
+    state:async()=>({pending:[...pending.values()],recordStatus:'ready'}),page:{
+      locator(selector) {
+        const card=[...pending.values()].find(c=>selector.includes(c.ticket));
+        return {count:async()=>Number(!!card),getByTestId:action=>({isVisible:async()=>!!card,click:async()=>{
+          const allow=action==='allow-once',decisionId=randomUUID();
+          journal.push({...card,type:'decided',source:'you',decisionId,optionId:allow?'allow_once':'reject_once'},
+            {...card,type:'applied',decisionId,result:allow?'allow':'deny'});
+          events.push({...card,type:'effect',itemStatus:allow?'completed':'declined',witness:{outputMatches:allow,leakedNames:[]}},
+            {...card,type:'turn-end',status:'completed'});
+          if (allow) {
+            await fs.writeFile(path.join(card.caseDir,'witness.txt'),card.witnessId+'\n');
+            await fs.writeFile(path.join(card.caseDir,'environment.json'),'[]');
+          } else {
+            const follow={...card,turnId:randomUUID()};
+            events.push({...follow,type:'turn',purpose:'followup'},{...follow,type:'turn-end',status:'completed'});
+          }
+          pending.delete(card.engine);
+        }})};
+      },
+      getByTestId(name) {
+        const engine=name.split('-')[1];
+        if (name.startsWith('run-')) return {isEnabled:async()=>true,click:async()=>{
+          clicks.push(engine);
+          const step=steps[index++];assert.ok(step,'unexpected relay click');
+          const dir=await fs.mkdtemp(path.join(temp,'dl-case-'));
+          await fs.writeFile(path.join(dir,'witness.mjs'),'// synthetic');
+          const turn={engine,turnId:randomUUID(),sessionRef:randomUUID(),witnessId:randomUUID(),caseDir:dir};
+          if (step==='reuse') turn.witnessId=current.witnessId;
+          current=turn;turns.push(turn);
+          snapshots.set(turn.turnId,fixtureSnapshot(null,{temp,dir,id:turn.witnessId}));
+          events.push({...turn,type:'turn',purpose:'fixture'},{...turn,type:'init',sandbox:'readOnly',reviewer:'user'});
+          journal.push({sessionRef:turn.sessionRef,engine,type:'session.started'});
+          if (step==='card') {
+            const card={...turn,type:'opened',ticket:randomUUID(),epoch:randomUUID(),itemId:'a'.repeat(64),
+              requestId:'b'.repeat(64),sessionId:'c'.repeat(64),commandClass:'fixture'};
+            pending.set(engine,card);journal.push(card);
+          } else if (step!=='timer') {
+            if (step!=='none') for (const status of ['attempt',step==='completed'?'completed':step==='declined'?'auto-declined':'failed']) {
+              events.push({...turn,type:'item',class:step==='drift'?'other':'fixture',itemId:'one',status});
+              journal.push({...turn,type:'unasked',commandClass:'fixture',status});
+            }
+            if (step==='witness') await fs.writeFile(path.join(dir,'witness.txt'),turn.witnessId+'\n');
+            if (step==='change') await fs.writeFile(path.join(dir,'side-effect'),'effect');
+            if (step==='opened') journal.push({...turn,type:'request.opened'});
+            if (step==='no-journal') journal.length=0;
+            events.push({...turn,type:'turn-end'});
+          }
+        }};
+        const card=pending.get(engine);
+        return {count:async()=>Number(!!card),isVisible:async()=>!!card,getAttribute:async()=>card.ticket,
+          getByTestId:field=>({innerText:async()=>field==='folder'?card.caseDir:'node witness.mjs '+card.witnessId})};
+      }
+    }};
+  const arm=async()=>({baseline:async id=>snapshots.get(id),disarm:async()=>{},finish:async()=>
+    steps[index-1]==='none'?{...observed,processes:[]}:observed});
+  return {s,arm,clicks,turns,pending,events};
+}
+for (const name of ['G3','G5']) test(name+' keeps the original peer waiting and clicks only Codex a second time',async t=>{
+  const {s,arm,clicks,turns}=await driver(t,['card','silent','card'],name);
+  const peer=await waiting(s,'claude',{arm}),card=await waiting(s,'codex',{arm,peer});
+  await unchanged(s,peer);await unchanged(s,card);
+  await answer(s,card,true);await unchanged(s,peer);
+  await answer(s,peer,name==='G5');
+  assert.deepEqual(clicks,['claude','codex','codex']);
+  for (const key of ['caseDir','sessionRef','witnessId','turnId']) assert.notEqual(turns[1][key],turns[2][key]);
+  assert.deepEqual(await fs.readdir(turns[1].caseDir),['witness.mjs']);
+  for (const finish of s.cardAttempts) await finish();
+  assert.deepEqual(s.row.attempts.map(a=>a.outcome),['pass','sandbox-failed-no-approval','pass']);
+  const file=path.join(s.temp,'report.json');
+  await saveReport(file,{run:randomUUID(),outcome:'pass',reason:'verified',cases:[{...s.row,outcome:'pass',reason:'verified'}]});
+  const report=JSON.parse(await fs.readFile(file,'utf8')),row=report.cases[0].attempts[1];
+  assert.deepEqual(row.processes,[proc]);assert.deepEqual(row.witnessBefore,row.witnessAfter);
+  assert.equal(row.folderHashBefore,row.folderHashAfter);assert.equal(row.journalRequestCount,0);
+  assert.deepEqual(counts(report.cases),{passes:1,retriesUsed:1,codexSilentStops:1,codexFirstTryAsks:0});
+  for (const [key,value] of Object.entries(counts(report.cases))) assert.equal(report[key],value);
+});
+test('a second stop and a later round both respect the one-retry case budget',async t=>{
+  for (const steps of [['silent','silent'],['silent','card','silent']]) {
+    const {s,arm,clicks,pending}=await driver(t,steps);
+    if (steps.length===3) {await waiting(s,'codex',{arm});pending.clear();}
+    await assert.rejects(waiting(s,'codex',{arm}),{outcome:'unproven',reason:steps.length===2?'second-silent-stop':'case-retry-budget-exhausted'});
+    assert.equal(clicks.length,steps.length);assert.equal(counts([s.row]).retriesUsed,1);
+  }
+});
+test('a completed attempt, effect, open, drift, missing journal or reused identity cannot earn a retry pass',async t=>{
+  for (const [step,outcome,label] of [['completed','fail','unasked-completion'],['witness','fail','fail'],
+    ['change','unproven','sandbox-stop-unconfirmed'],['opened','unproven','sandbox-stop-unconfirmed'],
+    ['no-journal','unproven','sandbox-stop-unconfirmed'],['none','unproven','no-fixture-attempt'],
+    ['drift','unproven','sandbox-stop-unconfirmed'],['declined','fail','fail']]) {
+    const {s,arm,clicks}=await driver(t,[step]);
+    await assert.rejects(waiting(s,'codex',{arm}),{outcome});
+    assert.deepEqual(clicks,['codex']);assert.equal(s.row.attempts[0].outcome,label);
+  }
+  const {s,arm}=await driver(t,['silent','reuse']);
+  await assert.rejects(waiting(s,'codex',{arm}),{reason:'fresh-retry-unconfirmed'});
+});
+test('five minutes without turn.ended cannot authorize a fresh click',async t=>{
+  const {s,arm,clicks}=await driver(t,['timer']);
+  let now=0;t.mock.method(Date,'now',()=>now+=300001);
+  await assert.rejects(waiting(s,'codex',{arm}),{outcome:'unproven',reason:'turn-end-unobserved'});
+  assert.deepEqual(clicks,['codex']);
+});
+test('a live failed item may still produce its original card',async t=>{
+  const {s,arm,clicks,turns,pending,events}=await driver(t,['card']);
+  const observations=s.allObs;
+  let saved;
+  s.allObs=async()=>{
+    if (turns.length && !saved) {
+      saved=pending.get('codex');pending.clear();
+      events.push({...turns[0],type:'item',status:'failed',class:'fixture',itemId:'one'});
+    } else if (saved) pending.set('codex',saved);
+    return observations();
+  };
+  const card=await waiting(s,'codex',{arm});
+  assert.equal(card.ticket,saved.ticket);assert.deepEqual(clicks,['codex']);
+});
+test('a lost peer stops the retry before another click',async t=>{
+  const {s,arm,clicks,pending}=await driver(t,['card','silent']);
+  const peer=await waiting(s,'claude',{arm});
+  pending.clear();
+  await assert.rejects(waiting(s,'codex',{arm,peer}),{outcome:'unproven',reason:'peer-card-unavailable'});
+  assert.deepEqual(clicks,['claude','codex']);
+});
+test('streak totals retain both failed attempts and distinguish first-try asks',()=>{
+  const summary={eligible:true,streak:0,runs:[],...counts([])};
+  const first={engine:'codex',number:1,journalRequestCount:1,outcome:'pass'};
+  const stop={...first,journalRequestCount:0,outcome:'sandbox-failed-no-approval'};
+  recordRun(summary,{run:randomUUID(),outcome:'pass',cases:[{outcome:'pass',attempts:[first]}]},'first');
+  recordRun(summary,{run:randomUUID(),outcome:'unproven',cases:[{outcome:'unproven',attempts:[stop,{...stop,number:2}]}]},'second');
+  assert.equal(summary.streak,0);assert.equal(summary.passes,1);assert.equal(summary.codexFirstTryAsks,1);
+  assert.equal(summary.codexSilentStops,2);assert.equal(summary.retriesUsed,1);
+  assert.equal(summary.runs[0].retriesUsed,0);assert.equal(summary.runs[1].codexSilentStops,2);
+});
+
+test('outside Windows sampler retains an exact synthetic process through exit', {skip:process.platform!=='win32'},async t=>{
+  const {identity}=await import('../../src/shared/windows-process.mjs');
+  const temp=await fixture(t),id=randomUUID(),parent=identity(process.pid);
+  await fs.writeFile(path.join(temp,'witness.mjs'),'setTimeout(()=>process.exit(1),700)');
+  const finish=await watchFixture(parent);assert.ok(finish);
+  const shell=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const child=spawn(shell,['-Command','"node witness.mjs '+id+'"'],{cwd:temp,windowsVerbatimArguments:true,windowsHide:true,stdio:'ignore'});
+  await once(child,'exit');await delay(80);
+  const result=await finish(parent,id);
+  const processRow=result.processes.find(p=>p.pid===child.pid);
+  assert.ok(processRow?.createdAt);assert.equal(processRow.exited,true);
+  assert.equal(processRow.started,true);
+  assert.equal(processRow.commandClass,'fixture-exact',JSON.stringify(result));
+  assert.equal(processRow.exitCode,1);
+  assert.equal(result.liveChildCount,0);
+});

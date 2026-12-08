@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {Worker} from 'node:worker_threads';
 import {setTimeout as delay} from 'node:timers/promises';
 import {safeDir} from '../src/shared/check-fixture.mjs';
 
@@ -65,6 +66,21 @@ export async function ownedSnapshot(userData) {
 }
 export function observeOwned(snapshot) {
   return observe({mode:'owned',snapshot});
+}
+export async function watchFixture(helper) {
+  const worker=new Worker(new URL('./fixture-observer.mjs',import.meta.url),{
+    workerData:{helper},env:{SystemRoot:process.env.SystemRoot}});
+  let armed,done;
+  const ready=new Promise(resolve=>armed=resolve);
+  const result=new Promise(resolve=>done=resolve);
+  worker.on('message',message=>message==='armed'?armed(true):done(message));
+  worker.on('error',()=>{armed(false);done(null);});
+  worker.on('exit',()=>{armed(false);done(null);});
+  if (!await ready) return null;
+  return async(engine,id)=>{
+    worker.postMessage({engine,id});
+    return result;
+  };
 }
 export async function injectKill(snapshot,target,evidenceFile) {
   requireEvidence(['main','helper','engine'].includes(target.role) &&
