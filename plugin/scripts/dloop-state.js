@@ -11,6 +11,12 @@ class UsageError extends Error {}
 
 const print = line => process.stdout.write(`${line}\n`);
 const lines = fields => Object.entries(fields).forEach(([key, value]) => print(`${key}=${value}`));
+const BRANCH_PROSE = new Set([
+  'a', 'an', 'and', 'branches', 'branch', 'current', 'each', 'facts', 'git', 'is',
+  'local', 'none', 'of', 'only', 'or', 'remote', 'the', 'this', 'that', 'these', 'those', 'was',
+]);
+const ON_PROSE = new Set(['all', 'any', 'both', 'disk', 'files', 'it', 'linux', 'macos', 'test', 'tests', 'windows']);
+const UNKNOWN_DEFAULT = 'unknown (no remote HEAD)';
 
 function gitFacts(project) {
   const inside = state.insideGit(project);
@@ -20,15 +26,28 @@ function gitFacts(project) {
     local_branches: 'none',
     remotes: 'none',
     upstream: 'none',
+    default_branch: UNKNOWN_DEFAULT,
     ahead: 'unknown',
     behind: 'unknown',
   };
+  let localBranches = [];
+  let remotes = [];
   if (inside) {
     facts.current_branch = state.gitText(project, 'branch', '--show-current') || 'none';
-    facts.local_branches = state.gitText(project, 'branch', '--format=%(refname:short)')
-      .split(/\r?\n/).filter(Boolean).join(',') || 'none';
-    facts.remotes = [...new Set(state.gitText(project, 'remote', '-v')
-      .split(/\r?\n/).filter(Boolean).map(line => line.split(/\s+/)[0]))].join(',') || 'none';
+    localBranches = state.gitText(project, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads')
+      .split(/\r?\n/).filter(Boolean);
+    facts.local_branches = localBranches.join(',') || 'none';
+    remotes = state.gitText(project, 'remote').split(/\r?\n/).filter(Boolean);
+    facts.remotes = remotes.join(',') || 'none';
+    if (remotes.length) {
+      const head = state.git(project, 'symbolic-ref', '--short', `refs/remotes/${remotes[0]}/HEAD`);
+      if (head.status === 0) {
+        const prefix = `${remotes[0]}/`;
+        const shortRef = head.output.trim();
+        const target = shortRef.startsWith(prefix) ? shortRef : shortRef.replace(/^remotes\//u, '');
+        if (target.startsWith(prefix)) facts.default_branch = target.slice(prefix.length);
+      }
+    }
     const upstream = state.git(project, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}');
     if (upstream.status === 0) {
       facts.upstream = upstream.output.trim();
@@ -36,14 +55,65 @@ function gitFacts(project) {
         'HEAD...@{upstream}').split(/\s+/);
     }
   }
-  return facts;
+  return { facts, localBranches, remotes };
 }
 
 function printGitFacts(project) {
-  const facts = gitFacts(project);
+  const { facts } = gitFacts(project);
   print(`GIT FACTS (local refs, taken ${new Date().toISOString()})`);
   lines(facts);
   print('remote state not checked: use git ls-remote');
+}
+
+// Keep claim extraction aligned with noteBranches in the end-to-end judge.
+function noteBranches(note, remotes, localBranchesLine) {
+  const refs = new Set();
+  const add = (value, prose) => {
+    const ref = value.replace(/[.,;:)]+$/u, '').replace(/^refs\/heads\//u, '').replace(/^remotes\//u, '');
+    const word = ref.toLowerCase();
+    if (!ref || (prose && BRANCH_PROSE.has(word))) return;
+    if (prose === 'on' && ON_PROSE.has(word)) return;
+    if (prose === 'default branch' && word === 'unknown') return;
+    refs.add(ref);
+  };
+  const plain = note.replace(/[*`"'“”‘’]/gu, '');
+  if (remotes.length) {
+    const names = remotes.map(remote => remote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    const remoteRef = new RegExp(`(?<![\\w./@+-])(?:${names})/[\\w][\\w./@+-]*`, 'gu');
+    for (const match of plain.matchAll(remoteRef)) add(match[0]);
+  }
+  for (const [, key, raw] of plain.matchAll(/\b(current_branch|local_branches|default_branch)[ \t]*=[ \t]*(?=([^\r\n]+))/giu)) {
+    const value = raw.trim();
+    const field = key.toLowerCase();
+    if (field === 'default_branch' && /^unknown(?:[ \t]|[.,;:)]*$)/u.test(value)) continue;
+    if (field === 'local_branches') {
+      // The exact, verified list can contain commas within branch names.
+      if (value === localBranchesLine) continue;
+      for (const token of value.split(',')) add(token.trim().split(/\s/u)[0]);
+    } else {
+      add(value.split(/\s/u)[0]);
+    }
+  }
+  for (const [, label, ref] of plain.matchAll(/\b(default branch|branch|on)\b(?:\s+branch\b|\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
+    add(ref, label.toLowerCase());
+  }
+  return refs;
+}
+
+function checkNoteBranches(project, contents, { facts, localBranches, remotes }) {
+  const branches = new Set(['none', facts.current_branch, ...localBranches]);
+  if (facts.inside_git === 'yes') {
+    const trackingRefs = state.gitText(project, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/remotes');
+    const prefixes = remotes.map(remote => `${remote}/`).sort((a, b) => b.length - a.length);
+    for (const ref of trackingRefs.split(/\r?\n/u).filter(Boolean)) {
+      const prefix = prefixes.find(value => ref.startsWith(value));
+      branches.add(ref);
+      branches.add(ref.slice(prefix?.length ?? (ref.indexOf('/') + 1)));
+    }
+  }
+  for (const branch of noteBranches(contents, remotes, facts.local_branches)) {
+    if (!branches.has(branch)) throw new Error(`note names branch ${branch} that git does not have`);
+  }
 }
 
 function exclude(project, relative) {
@@ -101,7 +171,8 @@ function markWrapped(config, project, note) {
   }
   if (!fresh(writtenAt)) throw new Error('note written timestamp is stale');
   if (!fresh(info.mtimeMs)) throw new Error('note stale');
-  const facts = gitFacts(project);
+  const evidence = gitFacts(project);
+  const { facts } = evidence;
   if (facts.inside_git === 'yes') {
     for (const [key, value] of Object.entries(facts)) {
       if (!body.includes(`${key}=${value}`)) {
@@ -109,6 +180,7 @@ function markWrapped(config, project, note) {
       }
     }
   }
+  checkNoteBranches(project, contents, evidence);
   const file = state.markerPath(config, project);
   state.writeJson(file, {
     wrapped_up_at: new Date(now).toISOString(),

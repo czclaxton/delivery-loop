@@ -85,7 +85,7 @@ test('Git facts contain names and local upstream counts, and worktree exclude is
   const facts = success(f, 'git-facts');
   assert.match(facts, /^GIT FACTS \(local refs, taken \d{4}-\d\d-\d\dT/);
   assert.ok(facts.includes(`current_branch=${branch}\n`));
-  assert.ok(facts.includes(`local_branches=${branch}\nremotes=origin\nupstream=origin/${branch}\nahead=0\nbehind=0\n`));
+  assert.ok(facts.includes(`local_branches=${branch}\nremotes=origin\nupstream=origin/${branch}\ndefault_branch=${branch}\nahead=0\nbehind=0\n`));
   assert.ok(facts.endsWith('remote state not checked: use git ls-remote'));
   assert.ok(!facts.includes(source));
   const linked = path.join(f.temporary, 'linked');
@@ -173,6 +173,55 @@ test('mark-wrapped requires every exact key=value line from fresh Git facts', t 
     refusal(facts.replace(`${line}\n`, ''), line.split('=')[0]);
   }
   fs.writeFileSync(note, noteContents(commit, { facts }).replaceAll('\n', '\r\n'));
+  assert.match(success(f, ...args), /^marked=/);
+});
+
+test('mark-wrapped refuses invented branches in a master-only repository', t => {
+  const f = fixture(t);
+  f.git(f.project, 'init', '--initial-branch=master');
+  f.git(f.project, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '-m', 'Fixture');
+  const facts = success(f, 'git-facts');
+  assert.match(facts, /^upstream=none\ndefault_branch=unknown \(no remote HEAD\)$/m);
+  const note = path.join(f.project, 'RESUME-PROMPT.md');
+  const args = ['mark-wrapped', '--note', note];
+  const contents = noteContents(runningCommit(f), { facts });
+  for (const claim of [
+    'The current branch is `master`, and the main branch is `main` (it does not exist locally).',
+    'Branch named **"main"**.', 'Branch: `main`;', 'On **`main`**.',
+    '`current_branch=main`', '`local_branches=master, main`', '`current_branch=master` `default_branch=main`',
+  ]) {
+    fs.writeFileSync(note, `${contents}\n${claim}\n`);
+    const result = helper(f, ...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.trim(), 'ERROR: note names branch main that git does not have');
+    assert.ok(!fs.existsSync(path.join(f.config, 'dloop', 'markers')));
+  }
+  fs.writeFileSync(note, `${contents}\nThe current branch is \`master\`. The default branch is unknown. Tests ran on Windows.\n`);
+  assert.match(success(f, ...args), /^marked=/);
+});
+
+test('git-facts and mark-wrapped use the first remote HEAD and tracking refs', t => {
+  const f = fixture(t);
+  const remote = path.join(f.temporary, 'bare');
+  f.git(f.temporary, 'init', '--bare', '--initial-branch=trunk', remote);
+  f.git(f.project, 'init', '--initial-branch=master');
+  f.git(f.project, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '-m', 'Fixture');
+  f.git(f.project, 'remote', 'add', 'origin', remote);
+  f.git(f.project, 'push', 'origin', 'master:trunk');
+  f.git(f.project, 'remote', 'set-head', 'origin', '--auto');
+  f.git(f.project, 'remote', 'add', 'team.dev', remote);
+  const facts = success(f, 'git-facts');
+  assert.match(facts, /^upstream=none\ndefault_branch=trunk$/m);
+  const note = path.join(f.project, 'RESUME-PROMPT.md');
+  const args = ['mark-wrapped', '--note', note];
+  const contents = noteContents(runningCommit(f), { facts });
+  fs.writeFileSync(note, `${contents}\nCompare against **\`team.dev/missing\`**.\n`);
+  const result = helper(f, ...args);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout.trim(), 'ERROR: note names branch team.dev/missing that git does not have');
+  fs.writeFileSync(note, `${contents}\nThe default branch is \`trunk\`. Compare against \`origin/trunk\`.\n`);
   assert.match(success(f, ...args), /^marked=/);
 });
 

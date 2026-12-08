@@ -212,6 +212,9 @@ block verbatim into the note. Start the first line with this run's version and c
 
 `dloop <version> (<commit>) · written <UTC ISO> · branch facts from dloop git-facts`
 
+Name a branch only if `git-facts` printed it now. The start-of-session git summary, including
+any 'main branch' line, is not evidence. If there is no remote HEAD, say the default branch is unknown.
+
 If the user's global or project `CLAUDE.md` requires a handoff check at wrap-up, run it on
 the written `RESUME-PROMPT.md`. Address any findings and report in one line what ran and
 whether it passed. If the user's instructions allow skipping it, say "skipped" and why. If
