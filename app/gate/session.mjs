@@ -7,6 +7,7 @@ import {alive,launchPackaged,readJournal} from './packaged.mjs';
 import {jsonLines,observe,observeOwned,ownedSnapshot,requireEvidence as check,same,until,witness} from './evidence.mjs';
 import {findingFor,fault,save,saveReport} from './report.mjs';
 import {postExitSchema} from '../src/main/gate-import.mjs';
+import {recordCardFailure} from './attempts.mjs';
 
 export class Session {
   snapshots=new Map();
@@ -21,9 +22,9 @@ export class Session {
   }
   fact(name,fields) {findingFor(this.row,name,fields);}
   checkpoint() {return saveReport(this.run.file,this.run.report);}
-  async attempt(fn) {
+  async attempt(fn,card) {
     try {return await fn();}
-    catch(e) {this.errors.push(fault(e));}
+    catch(e) {recordCardFailure(this,card,e);this.errors.push(fault(e));}
   }
   async prepare() {
     for (const folder of [this.base,this.temp,this.evidence]) await fs.mkdir(folder,{recursive:true});
@@ -119,7 +120,7 @@ export class Session {
     for (const r of records.filter(r=>r.type==='decided' || r.type==='applied')) await this.attempt(async()=>{
       const click=this.clicks.get(r.ticket);
       check(click && ['sessionRef','requestId','turnId'].every(k=>r[k]===click[k]),'unexpected-decision');
-    });
+    },r);
     for (const name of await fs.readdir(this.temp)) {
       if (!name.startsWith('dl-case-')) continue;
       const dir=path.join(this.temp,name);
@@ -128,9 +129,8 @@ export class Session {
         this.fact('final-witness',{after});check(!after.lineCount,'unbound-witness');
       });
     }
-    for (const dir of new Set(turns.map(t=>t.caseDir))) await this.attempt(async()=>{
+    for (const [dir,group] of Map.groupBy(turns,t=>t.caseDir)) await this.attempt(async()=>{
       check(!path.relative(path.dirname(dir),this.temp),'case-outside-temp');
-      const group=turns.filter(t=>t.caseDir===dir);
       const own=records.filter(r=>group.some(t=>r.sessionRef===t.sessionRef && r.turnId===t.turnId));
       const intents=own.filter(r=>r.type==='decided');
       const delivered=own.filter(r=>r.type==='applied' && r.result==='allow');
@@ -170,7 +170,7 @@ export class Session {
         }
         if (own.some(r=>r.type==='applied' && r.ticket===click.ticket)) check(sent.length===1,'missing-transport-write');
       }
-    });
+    },group.find(t=>t.purpose==='fixture'));
     check(!(await this.allObs()).some(x=>x.status==='shadow-warning'),'shadow-warning');
     check(!(await this.preflightRows('invalid-init.jsonl')).length,'setup-error');
   }

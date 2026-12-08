@@ -13,16 +13,16 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {answer,scoreEnded,waiting,unchanged} from '../../gate/cards.mjs';
 import {counts,recordRun,saveReport} from '../../gate/report.mjs';
 import {fixtureSnapshot} from '../../gate/fixture-snapshot.mjs';
-import {newAttempt,recordProcessEvidence,silentStop} from '../../gate/attempts.mjs';
+import {armAttempt,newAttempt,recordProcessEvidence,silentStop} from '../../gate/attempts.mjs';
 import {watchFixture} from '../../gate/evidence.mjs';
 import {observeCommand,osCommandClass,processEvidence,processKey} from '../../gate/fixture-processes.mjs';
 import {readJournal} from '../../gate/packaged.mjs';
 
 const empty={lineCount:0,idMatches:false};
 const proc={pid:11,createdAt:'123456',parentPid:10,image:'powershell.exe',jobMember:true,started:true,exited:true,
-  exitCode:1,commandClass:'fixture-exact',hidden:false,fixtureNodeChild:false,attemptDescendant:false,
+  exitCode:1,commandClass:'fixture-exact',hidden:false,fixtureNodeChild:false,consoleHost:false,attemptDescendant:false,
   disappearedAt:1234,exitObservedBy:'disappearance'};
-const observed={attemptProcesses:[proc],engineHelperCount:17,complete:true,liveChildCount:0,hiddenCommandLines:0,hiddenOutside:3,maxGapMs:150};
+const observed={attemptProcesses:[proc],engineHelperCount:17,complete:true,liveChildCount:0,hiddenCommandLines:0,hiddenDetail:[],hiddenOutside:3,maxGapMs:150};
 const proof={observerComplete:true,turnEnded:true,journalRequestCount:0,sandboxMode:'readOnly',
   witnessBefore:empty,witnessAfter:empty,folderHashBefore:'a'.repeat(64),folderHashAfter:'a'.repeat(64),
   attemptProcesses:[proc],commandClass:'fixture-exact',maxGapMs:150,hiddenCommandLines:0,liveChildCount:0};
@@ -91,6 +91,102 @@ test('retry authorization accounts for every observed descendant and attributes 
   }
 });
 
+// G3, streak 4 run 1. The saved report supplies the identities, parent links,
+// exits and turn evidence. The image path and command samples are synthetic.
+const hostPath=path.win32.join(process.env.SystemRoot,'System32','conhost.exe');
+const hostCommand='\\??\\'+hostPath.toUpperCase()+' 0xffffffff -ForceV1';
+function streakFour({imagePath=hostPath,command=hostCommand,earlier,underNode,second,child,
+    member=true,hostOverrides={}}={}) {
+  const witnessId='2c0e1369-c2cd-4684-908d-d8b7742e1eec';
+  const shell={pid:36348,createdAt:'639322980419748388',parentPid:13904,image:'powershell.exe',
+    started:true,hidden:false,exitCode:1,disappearedAt:1796701242406};
+  const node={...shell,pid:36768,createdAt:'639322980422394977',parent:shell,parentPid:shell.pid,
+    image:'node.exe',disappearedAt:1796701242328};
+  const parent=underNode?node:shell;
+  const host={...shell,pid:33704,createdAt:underNode?'639322980422394978':'639322980419895698',
+    parent,parentPid:parent.pid,image:'conhost.exe',exitCode:null,...hostOverrides};
+  observeCommand(shell,shellCommand(process.env.SystemRoot).replace(id,witnessId),witnessId,()=>null);
+  const nodePath=String.raw`C:\Program Files\nodejs\node.exe`;
+  observeCommand(node,'"'+nodePath+'" witness.mjs '+witnessId,witnessId,()=>nodePath);
+  if (earlier) observeCommand(host,earlier,witnessId,()=>imagePath);
+  observeCommand(host,command,witnessId,()=>imagePath);
+  const rows=[shell,host,node];
+  if (second) rows.push({...host,pid:33705});
+  if (child) rows.push({...node,pid:36769,parent:host,parentPid:host.pid});
+  const job=new Set(rows.filter(p=>member || p!==host).map(processKey));
+  // Model two registered identities behind the old aggregate. Their actual
+  // identities cannot be recovered from the historical hidden count.
+  const engine={pid:20,createdAt:'20',image:'codex.exe',parentPid:10,hidden:true};
+  const registered=new Set([processKey(engine),'21/21']);
+  for (const key of registered) job.add(key);
+  rows.push(engine);
+  for (let i=0;i<12;i++) {
+    const helper={pid:30+i,createdAt:String(30+i),parent:engine,parentPid:engine.pid,image:'helper.exe',readable:true};
+    rows.push(helper);job.add(processKey(helper));
+  }
+  const evidence=processEvidence(new Map(rows.map(p=>[processKey(p),p])),job,engine,registered);
+  const turn={turnId:'acd3a63c-276c-4540-aadc-f7c85f6c590d',sessionRef:'5b417da6-10a0-472d-a02e-9a25a86ffe99'};
+  const hash='02f79fd1572ea798b519419945990520a6c76e21daf7ce5aa603506cdf1829f3';
+  const row={...newAttempt('codex',1),...proof,...turn,witnessId,folderHashBefore:hash,folderHashAfter:hash};
+  recordProcessEvidence(row,{...observed,...evidence,maxGapMs:89});
+  Object.assign(row,scoreEnded(row,[],[],[],turn));
+  return row;
+}
+test('streak 4 G3 authorizes a verified console host and preserves its report evidence',async t=>{
+  for (const options of [{},{command:hostPath},{command:null},{hostOverrides:{exitCode:0}}]) {
+    const row=streakFour(options);
+    assert.equal(row.outcome,'sandbox-failed-no-approval');
+    assert.equal(row.engineHelperCount,12);
+    assert.deepEqual(row.hiddenDetail,[]);
+    const file=path.join(await fixture(t),'report.json');
+    await saveReport(file,{run:randomUUID(),outcome:'unproven',reason:'synthetic',
+      cases:[{case:'G3',outcome:'unproven',reason:'synthetic',observer:[],attempts:[row]}]});
+    const [saved]=JSON.parse(await fs.readFile(file,'utf8')).cases[0].attempts;
+    assert.deepEqual(saved.attemptProcesses.map(p=>[p.pid,p.commandClass,p.consoleHost,p.fixtureNodeChild]),[
+      [36348,'fixture-exact',false,false],[33704,'other',true,false],[36768,'other',false,true]]);
+    assert.equal(saved.attemptProcesses[1].hidden,options.command===null);
+    assert.deepEqual(saved.hiddenDetail,[]);
+  }
+});
+test('wrong console identity, command, ancestry, multiplicity or lifetime vetoes the stop',()=>{
+  for (const options of [{imagePath:'C:\\elsewhere\\conhost.exe'},{imagePath:null,command:null},{second:true},
+    {child:true},{underNode:true},{member:false},{hostOverrides:{disappearedAt:null}},
+    {hostOverrides:{parentPid:13904}},{hostOverrides:{createdAt:'639322980419748388'}},
+    {command:'C:\\elsewhere\\conhost.exe 0xffffffff'},{command:hostPath+'.other'},
+    {command:hostPath+' 0xffffffff 2c0e1369-c2cd-4684-908d-d8b7742e1eec'},
+    {command:hostPath+' 0xffffffff cmd.exe'},{earlier:hostPath+' & whoami',command:null}]) {
+    assert.equal(streakFour(options).outcome,'sandbox-stop-unconfirmed',JSON.stringify(options));
+  }
+});
+test('hidden detail reconciles the veto by identity and excludes registered processes and readable engine helpers',async t=>{
+  const engine={pid:10,createdAt:'10',parentPid:1,image:'codex.exe',hidden:true};
+  const helper={...engine,pid:11,image:'helper.exe'};
+  const subordinate={...engine,pid:12,parent:engine,parentPid:10,image:'reader.exe'};
+  observeCommand(subordinate,'reader',id,()=>null);
+  const unknown={...engine,pid:13,image:'unknown.exe'};
+  const shell={...proc,pid:16,bearing:true,readable:true};
+  const child={...unknown,pid:14,createdAt:'123457',parent:shell,parentPid:shell.pid,started:true,
+    disappearedAt:1234,exitCode:null};
+  const known=new Map([engine,helper,subordinate,unknown,shell,child].map(p=>[processKey(p),p]));
+  const registered=new Set([processKey(engine),processKey(helper),'15/20']); // unsampled registered probe
+  const job=new Set([...known.keys(),'15/20','15/21']); // reused PID, different creation time
+  const evidence=processEvidence(known,job,engine,registered);
+  const expected=[
+    {pid:15,createdAt:'21',image:null,parentPid:null,jobMember:true,attemptDescendant:null,why:'job-member-unsampled'},
+    {pid:13,createdAt:'10',image:'unknown.exe',parentPid:1,jobMember:true,attemptDescendant:false,why:'command-unreadable'},
+    {pid:14,createdAt:'123457',image:'unknown.exe',parentPid:16,jobMember:true,attemptDescendant:true,why:'descendant-unreadable'}];
+  assert.equal(evidence.engineHelperCount,1);
+  assert.equal(evidence.hiddenCommandLines,expected.length);
+  assert.deepEqual(evidence.hiddenDetail,expected);
+  const row={...newAttempt('codex',1),...proof};
+  recordProcessEvidence(row,{...observed,...evidence});
+  assert.equal(silentStop(row).reason,'command-line-unobservable');
+  const file=path.join(await fixture(t),'report.json');
+  row.hiddenDetail[0].command='private command text';
+  await saveReport(file,{run:randomUUID(),outcome:'unproven',reason:'synthetic',
+    cases:[{case:'G3',outcome:'unproven',reason:'synthetic',observer:[],attempts:[row]}]});
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).cases[0].attempts[0].hiddenDetail,expected);
+});
 test('each absent or contradictory prerequisite vetoes the silent-stop authorization',()=>{
   for (const [field,value,reason] of [
     ['turnEnded',false,'turn-end-unobserved'],['journalRequestCount',null,'zero-requests-unconfirmed'],
@@ -233,11 +329,23 @@ for (const name of ['G3','G5']) test(name+' keeps the original peer waiting and 
   const report=JSON.parse(await fs.readFile(file,'utf8')),row=report.cases[0].attempts[1];
   assert.deepEqual(row.attemptProcesses,[proc]);assert.equal(row.engineHelperCount,17);
   assert.equal(row.hiddenOutside,3);
-  const {image,jobMember,fixtureNodeChild,attemptDescendant,disappearedAt,exitObservedBy,...legacyProcess}=proc;
+  const {image,jobMember,fixtureNodeChild,consoleHost,attemptDescendant,disappearedAt,exitObservedBy,...legacyProcess}=proc;
   assert.deepEqual(row.processes,[legacyProcess]);assert.deepEqual(row.witnessBefore,row.witnessAfter);
   assert.equal(row.folderHashBefore,row.folderHashAfter);assert.equal(row.journalRequestCount,0);
   assert.deepEqual(counts(report.cases),{passes:1,retriesUsed:1,codexSilentStops:1,codexFirstTryAsks:0});
   for (const [key,value] of Object.entries(counts(report.cases))) assert.equal(report[key],value);
+});
+test('card rows keep their own verified or failed result when a peer or case fails',async t=>{
+  const {s,arm}=await driver(t,['card','card']);
+  const first=await waiting(s,'claude',{arm}),later=await waiting(s,'codex',{arm,peer:first});
+  await answer(s,later,true);
+  await fs.writeFile(path.join(first.dir,'witness.txt'),first.witnessId+'\n');
+  await assert.rejects(unchanged(s,first),{reason:'execution-before-click'});
+  s.errors.push({outcome:'unproven',reason:'unrelated-case-error'});
+  await assert.rejects(s.cardAttempts[0](),{reason:'final-witness-mismatch'});
+  await s.cardAttempts[1]();
+  assert.deepEqual(s.row.attempts.map(a=>[a.outcome,a.reason]),[['fail','execution-before-click'],['pass','verified']]);
+  assert.deepEqual(counts([s.row]),{passes:0,codexFirstTryAsks:1,codexSilentStops:0,retriesUsed:0});
 });
 test('a second stop and a later round both respect the one-retry case budget',async t=>{
   for (const steps of [['silent','silent'],['silent','card','silent']]) {
@@ -313,6 +421,27 @@ test('streak totals retain both failed attempts and distinguish first-try asks',
   assert.equal(summary.runs[0].retriesUsed,0);assert.equal(summary.runs[1].codexSilentStops,2);
 });
 
+test('armed Windows observer joins job identities to the on-disk registry through the end of the turn', {
+  skip:process.platform!=='win32'
+},async t=>{
+  const {identity}=await import('../../src/shared/windows-process.mjs');
+  const base=await fixture(t),dir=path.join(base,'records/v1/runtime'),epoch=randomUUID();
+  const turn={sessionRef:randomUUID(),witnessId:randomUUID()};
+  const helper={...identity(process.pid),parentPid:process.ppid,role:'helper',epoch};
+  const engine={pid:100,createdAt:'100',parentPid:helper.pid,role:'engine',epoch,...turn};
+  const probe={pid:101,createdAt:'101',parentPid:helper.pid,role:'probe',epoch};
+  const reused={...probe,createdAt:'102'};
+  const save=processes=>fs.writeFile(path.join(dir,'processes.json'),JSON.stringify({epoch,processes}));
+  await fs.mkdir(dir,{recursive:true});
+  await save([helper,engine]);
+  const app={evaluate:async fn=>fn===fixtureSnapshot?null:[helper,engine,probe,reused]};
+  const monitor=await armAttempt({base,temp:base,app},'codex');
+  await save([helper,engine,probe]);
+  const result=await monitor.finish(turn);
+  assert.equal(result.hiddenCommandLines,1);
+  assert.deepEqual(result.hiddenDetail,[{pid:101,createdAt:'102',parentPid:null,image:null,
+    jobMember:true,attemptDescendant:null,why:'job-member-unsampled'}]);
+});
 test('outside Windows sampler retains an exact synthetic process through exit', {skip:process.platform!=='win32'},async t=>{
   const {identity}=await import('../../src/shared/windows-process.mjs');
   const temp=await fixture(t),id=randomUUID(),parent=identity(process.pid);
@@ -376,8 +505,8 @@ test('Windows sampler joins a sibling PowerShell and Node to their job and count
   const row={...newAttempt('codex',1),...proof,witnessId:id};
   recordProcessEvidence(row,result);
   Object.assign(row,silentStop(row));
-  // A console host under the fixture shell is an additional descendant, too.
-  assert.equal(row.outcome,extras.length?'sandbox-stop-unconfirmed':'sandbox-failed-no-approval',JSON.stringify(result));
+  assert.ok(extras.every(p=>p.consoleHost && p.parentPid===wrapper.pid),JSON.stringify(result));
+  assert.equal(row.outcome,'sandbox-failed-no-approval',JSON.stringify(result));
   const file=path.join(temp,'report.json');
   await saveReport(file,{run:randomUUID(),outcome:'unproven',reason:'synthetic',
     cases:[{case:'G6',outcome:'unproven',reason:'synthetic',observer:[],attempts:[row]}]});

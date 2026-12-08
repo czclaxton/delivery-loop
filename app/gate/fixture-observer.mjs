@@ -61,14 +61,15 @@ function inspect(p) {
   if (!h && p.readable && lastError()===87) return; // PID already retired since the table read.
   let command=null;
   try {
-    if (h && (p.handle || createdTicks(h)===p.createdAt)) {
+    const verified=h && (p.handle || createdTicks(h)===p.createdAt);
+    if (verified) {
       const status=info(h,60,data,data.length,used);
       if (status===0) command=unicode(data,0,used.readUInt32LE());
       // The table can precede process teardown by microseconds. An already
       // observed command remains attributable when its process is exiting.
       if (!command && p.readable && (status===-1073741558 || (code(h,used) && used.readUInt32LE()!==259))) return;
     }
-    observeCommand(p,command,id,()=>loadedImage(h));
+    observeCommand(p,command,id,()=>verified?loadedImage(h):null);
     if (command && p.bearing) p.handle=h;
   } finally {
     if (h && h!==p.handle) closeHandle(h);
@@ -107,13 +108,13 @@ function sample() {
   previous=live;
   maxGapMs=Math.max(maxGapMs,performance.now()-now);
 }
-function evidence({engine,id:requested,members,membershipComplete,membershipGap}) {
+function evidence({engine,id:requested,members,registered,membershipComplete,membershipGap}) {
   const branch=engine && known.get(key(engine)),job=new Set(members);
   const root=known.get(key(helper));
   let ancestor=branch;
   while (ancestor && ancestor!==root) ancestor=ancestor.parent;
   maxGapMs=Math.max(maxGapMs,membershipGap);
-  return {...processEvidence(known,job,branch),
+  return {...processEvidence(known,job,branch,new Set(registered)),
     complete:Boolean(id && id===requested && root && ancestor===root && complete && membershipComplete && maxGapMs<=250),
     maxGapMs:Math.ceil(maxGapMs)};
 }

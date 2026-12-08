@@ -97,12 +97,12 @@ export async function watchFixture(helper,{readMembers,...source}) {
   }
   await poll();
   schedule();
-  return async(engine,id)=>{
+  return async(engine,id,registered=[])=>{
     closing=true;
     clearTimeout(timer);
     await pending;
     await poll();
-    worker.postMessage({engine,id,members:[...members],membershipComplete,membershipGap});
+    worker.postMessage({engine,id,members:[...members],registered,membershipComplete,membershipGap});
     return result;
   };
 }

@@ -46,12 +46,16 @@ test('post-exit audit finds a wrong effect even after an earlier observation was
   const sessionRef=randomUUID(),ticket=randomUUID(),decisionId=randomUUID(),requestId='a'.repeat(64);
   const turn={type:'turn',purpose:'fixture',engine:'claude',sessionRef,turnId,witnessId,caseDir};
   const ids={ticket,sessionRef,turnId,decisionId,requestId};
+  const card={turnId,sessionRef,outcome:'pass',reason:'verified'};
+  const peer={turnId:randomUUID(),sessionRef:randomUUID(),outcome:'pass',reason:'verified'};
+  s.row.attempts=[card,peer];
   s.clicks.set(ticket,{...ids,engine:'claude',option:'allow_once'});
   s.allObs=async()=>[turn];
   s.journal=async()=>[{...ids,type:'decided',optionId:'allow_once'},{...ids,type:'applied',result:'allow'}];
   s.errors.push({outcome:'unproven',reason:'missing-evidence'});
   await s.audit();
   assert.equal(worst(s.errors).reason,'final-witness-mismatch');
+  assert.deepEqual([card.outcome,card.reason,peer.outcome],['fail','final-witness-mismatch','pass']);
   s.errors=[];
   await fs.writeFile(path.join(caseDir,'witness.txt'),witnessId+'\n');
   await s.audit();assert.deepEqual(s.errors,[]);
