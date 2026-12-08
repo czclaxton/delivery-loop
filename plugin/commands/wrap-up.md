@@ -1,8 +1,9 @@
 ---
 description: Sweep session findings, write a resume note for this project, and prepare for /clear
-allowed-tools: Bash(node:*), Bash(git:*), Read, Write, Edit, Agent
+allowed-tools: Bash(node:*), Bash(git:*), PowerShell(node:*), PowerShell(git:*), Read, Write, Edit, Agent
 ---
 
+Run every helper and git command in this procedure as one single command per tool call (no `;`, `&&` or variables), with the Bash tool where it exists.
 Prepare this session to be cleared. Do the following, in order.
 
 First run the dloop helper from the session-start message with `unmark` from the project root.

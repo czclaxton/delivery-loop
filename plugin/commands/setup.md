@@ -1,6 +1,6 @@
 ---
 description: Create or migrate the short aliases for /wrap-up and /catch-up
-allowed-tools: Bash(node:*)
+allowed-tools: Bash(node:*), PowerShell(node:*)
 ---
 
 Run the dloop helper from the session-start message with `setup-aliases`. It creates missing
