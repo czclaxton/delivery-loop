@@ -13,7 +13,7 @@
     "engine": "codex",
     "profile": "check",
     "mode": null,
-    "policy": "untrusted",
+    "policy": "on-request",
     "sandbox": "readOnly",
     "reviewer": "user",
     "readiness": "ready",

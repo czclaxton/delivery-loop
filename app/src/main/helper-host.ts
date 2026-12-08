@@ -263,7 +263,7 @@ export class HelperHost {
         break;
       case 'session.started':
         if (!s || s.sessionId || s.engine!==f.engine || f.profile!==(s.purpose==='talk'?'talk':'check')) return;
-        if (s.engine==='claude'? f.mode!=='default': f.policy!=='untrusted' || f.sandbox!=='readOnly' ||
+        if (s.engine==='claude'? f.mode!=='default': f.policy!=='on-request' || f.sandbox!=='readOnly' ||
             f.reviewer!=='user' || f.mcpToolCount!==0 || f.notify!=='off') throw Error('session-init');
         if (s.purpose==='talk' && (f.tools?.length!==0 || f.mcpServers?.length!==0 || !Array.isArray(f.plugins))) {
           this.send('session.stop',{sessionRef:s.ref,reason:'crash'});

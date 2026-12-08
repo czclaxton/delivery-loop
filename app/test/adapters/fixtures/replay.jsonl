@@ -5,7 +5,7 @@
 {"name":"resultBlock","type":"user","session_id":"synthetic-claude","message":{"content":[{"type":"tool_result","tool_use_id":"$item","content":"$output","is_error":"$error"}]}}
 {"name":"result","type":"result","subtype":"success","is_error":false,"session_id":"synthetic-claude","result":"$text"}
 {"name":"config","config":{"approvals_reviewer":"user","notify":[],"features":{"plugins":false,"apps":false},"mcp_servers":{"node_repl":{"enabled":false},"a-2":{"enabled":false}}}}
-{"name":"thread","thread":{"id":"synthetic-codex"},"cwd":"$cwd","approvalPolicy":"untrusted","sandbox":{"type":"readOnly"},"approvalsReviewer":"user"}
+{"name":"thread","thread":{"id":"synthetic-codex"},"cwd":"$cwd","approvalPolicy":"on-request","sandbox":{"type":"readOnly"},"approvalsReviewer":"user"}
 {"name":"commandApproval","id":"$rpc","method":"item/commandExecution/requestApproval","params":{"threadId":"synthetic-codex","turnId":"$turn","itemId":"$item","command":"$command","cwd":"$cwd"}}
 {"name":"fileApproval","id":"$rpc","method":"item/fileChange/requestApproval","params":{"threadId":"synthetic-codex","turnId":"$turn","itemId":"$item"}}
 {"name":"permissionsApproval","id":"$rpc","method":"item/permissions/requestApproval","params":{"threadId":"synthetic-codex","turnId":"$turn","itemId":"$item","permissions":{"fileSystem":{"write":["$cwd"]}}}}

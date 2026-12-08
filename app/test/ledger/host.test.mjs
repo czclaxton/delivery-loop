@@ -47,7 +47,7 @@ test('helper ingress and IPC clicks share arrival order at the running host',asy
       return {sessionRef,turnId};
     }
     const init=() => emit('session.started',{sessionRef:turn().sessionRef,sessionId:turn().sessionRef,
-      engine:'codex',profile:'check',mode:null,policy:'untrusted',sandbox:'readOnly',reviewer:'user',
+      engine:'codex',profile:'check',mode:null,policy:'on-request',sandbox:'readOnly',reviewer:'user',
       readiness:null,tools:null,plugins:null,mcpServers:null,notify:'off',mcpToolCount:0});
     init();
     emit('unasked',{...turn(),itemId:'i',class:'control',status:'completed'});

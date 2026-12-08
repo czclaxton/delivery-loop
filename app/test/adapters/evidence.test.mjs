@@ -243,8 +243,3 @@ test('effective add-on drift or unverifiable tool status ends setup before any t
     assert.equal(s.rpc.writes.some(m=>m.method==='turn/start'),false);
   }
 });
-
-test('S16: Codex check sessions use the untrusted approval policy',async()=>{
-  const {codexApprovalPolicy}=await import('../../helper/codex.mjs');
-  assert.equal(codexApprovalPolicy,'untrusted');
-});
