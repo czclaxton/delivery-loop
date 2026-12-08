@@ -67,9 +67,9 @@ export async function ownedSnapshot(userData) {
 export function observeOwned(snapshot) {
   return observe({mode:'owned',snapshot});
 }
-export async function watchFixture(helper) {
+export async function watchFixture(helper,{readMembers,...source}) {
   const worker=new Worker(new URL('./fixture-observer.mjs',import.meta.url),{
-    workerData:{helper},env:{SystemRoot:process.env.SystemRoot}});
+    workerData:{helper,...source},env:{SystemRoot:process.env.SystemRoot}});
   let armed,done;
   const ready=new Promise(resolve=>armed=resolve);
   const result=new Promise(resolve=>done=resolve);
@@ -77,8 +77,32 @@ export async function watchFixture(helper) {
   worker.on('error',()=>{armed(false);done(null);});
   worker.on('exit',()=>{armed(false);done(null);});
   if (!await ready) return null;
+  // Sample the actual application job while its short-lived members exist.
+  // Never substitute the registry, a final snapshot, or PID alone.
+  const members=new Set();
+  let membershipComplete=true,membershipGap=0,last=performance.now(),timer,pending,closing=false;
+  async function poll() {
+    const start=performance.now();
+    try {
+      for (const p of await readMembers()) members.add(p.pid+'/'+p.createdAt);
+    } catch {membershipComplete=false;}
+    // Bound the gap even if either query took most of the interval.
+    membershipGap=Math.max(membershipGap,performance.now()-last);
+    last=start;
+  }
+  function schedule() {
+    timer=setTimeout(()=>{
+      pending=poll().finally(()=>{if (!closing) schedule();});
+    },50);
+  }
+  await poll();
+  schedule();
   return async(engine,id)=>{
-    worker.postMessage({engine,id});
+    closing=true;
+    clearTimeout(timer);
+    await pending;
+    await poll();
+    worker.postMessage({engine,id,members:[...members],membershipComplete,membershipGap});
     return result;
   };
 }

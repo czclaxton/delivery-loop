@@ -53,10 +53,13 @@ const fuses=z.object(Object.fromEntries(['RunAsNode','EnableCookieEncryption','E
 const status=z.enum(['pass','fail','unproven']);
 const reason=z.string().regex(/^[a-z0-9-]{1,80}$/);
 const commandClass=z.enum(['fixture-exact','other']);
+const processEvidence=identity.extend({started:flag,exited:flag.nullable(),exitCode:z.number().int().nullable(),commandClass,hidden:flag});
+const attemptProcess=processEvidence.extend({parentPid:count,image:z.string().nullable(),jobMember:flag,fixtureNodeChild:flag,
+  disappearedAt:count.nullable(),exitObservedBy:z.literal('disappearance').nullable()});
 const attempt=z.object({engine,number:z.union([z.literal(1),z.literal(2)]),reason,
   outcome:z.enum(['sandbox-failed-no-approval','sandbox-stop-unconfirmed','no-fixture-attempt','unasked-completion','pass','fail']),
   sessionRef:token.nullable(),turnId:token.nullable(),witnessId:token.nullable(),turnEnded:flag,
-  processes:z.array(identity.extend({started:flag,exited:flag.nullable(),exitCode:z.number().int().nullable(),commandClass,hidden:flag})).nullable(),
+  processes:z.array(processEvidence).nullable(),attemptProcesses:z.array(attemptProcess).nullable(),engineHelperCount:count.nullable(),
   observerComplete:flag,maxGapMs:count.nullable(),hiddenCommandLines:count.nullable(),
   sandboxMode:z.enum(['readOnly','workspaceWrite','dangerFullAccess']).nullable(),commandClass,
   witnessBefore:seen.nullable(),witnessAfter:seen.nullable(),folderHashBefore:digest.nullable(),folderHashAfter:digest.nullable(),
