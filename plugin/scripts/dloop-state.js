@@ -287,7 +287,8 @@ function main(args) {
           project_key: paths.projectKey(project), testing_pointer: paths.testingPointer(config) });
       case 'stamp': {
         const stamp = state.stamp(config);
-        return lines({ ...stamp, settings: JSON.stringify(stamp.settings) });
+        return lines({ ...stamp, settings: JSON.stringify(stamp.settings),
+          written_utc: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       }
       case 'testing-status': {
         const { on, lessons, valid } = state.testingStatus(config);

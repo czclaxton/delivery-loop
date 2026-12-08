@@ -57,7 +57,8 @@ test('paths, stamp and testing pointer respect overrides and do not read a home 
   f.env.CLAUDE_PLUGIN_OPTION_CODEX_EFFORT = 'invalid';
   const stamp = success(f, '--config-dir', config, 'stamp');
   assert.match(stamp, /^dloop_version=0\.2\.0\nplugin_commit=(?:[0-9a-f]+|unknown)\n/);
-  assert.deepEqual(JSON.parse(stamp.split('settings=')[1]),
+  assert.match(stamp, /\nwritten_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n/);
+  assert.deepEqual(JSON.parse(stamp.split('settings=')[1].split('\n')[0]),
     { reviewer_model: 'sonnet', engines: 'auto', codex_model: '', codex_effort: 'medium', grok_model: '' });
   fs.mkdirSync(path.join(f.home, '.claude'));
   fs.writeFileSync(path.join(f.home, '.claude', 'dloop-testing.md'), path.join(f.project, 'lessons.md'));

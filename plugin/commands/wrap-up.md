@@ -208,7 +208,7 @@ command fails or its output is missing, leave the existing note alone and use th
 
 Write the merged draft to `RESUME-PROMPT.md` at the project root. Copy the full `git-facts`
 block verbatim into the note. Start the first line with this run's version and commit from
-`stamp` and the current ISO UTC time, using this format.
+`stamp` and its `written_utc` value (do not run any other command to get the time), using this format.
 
 `dloop <version> (<commit>) · written <UTC ISO> · branch facts from dloop git-facts`
 
