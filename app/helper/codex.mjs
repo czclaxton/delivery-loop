@@ -206,6 +206,7 @@ function serverNames(config) {
 
 // S15: every Codex app-server the helper starts carries the static add-on overrides, the
 // preflight discovery launch included (it learns MCP server names and never starts a thread).
+export const codexApprovalPolicy='untrusted'
 export const staticCodexOverrides=['approvals_reviewer="user"','notify=[]','features.plugins=false','features.apps=false']
 export async function discoverCodexServers(bin,cwd,register,spawnServer=tracked) {
   const child=spawnServer(bin,['app-server',...staticCodexOverrides.flatMap(value=>['-c',value])],{cwd,env:launchEnv(),stdio:'pipe'},register)
@@ -331,15 +332,17 @@ export async function createCodex(p, runtime, spawnServer=tracked) {
       readiness = result.status ?? result.readiness ?? (typeof result.ready === 'boolean' ? result.ready?'ready':'notReady' : 'unknown')
     } catch { readiness = 'unsupported' }
     if (!['ready','notReady','notApplicable','notConfigured','unsupported','error'].includes(readiness)) readiness='unknown'
-    const opts = {cwd:safeDir(p.folder),approvalPolicy:'on-request',sandbox:'read-only'}
+    // S16: 'untrusted' makes Codex ask before any command outside its known-safe read-only set, so the
+    // fixture is requested first instead of being tried silently in the sandbox.
+    const opts = {cwd:safeDir(p.folder),approvalPolicy:codexApprovalPolicy,sandbox:'read-only'}
     const thread = await call('thread/start',opts)
     p.session = thread?.thread?.id
     const observed = (value,expected) => value === expected ? value : value == null ? 'missing' : 'other'
     const cwd = thread?.cwd == null ? 'missing' : folderMatches(thread.cwd,p.folder) ? 'case folder' : 'other'
-    const approvalPolicy = observed(thread?.approvalPolicy,'on-request')
+    const approvalPolicy = observed(thread?.approvalPolicy,codexApprovalPolicy)
     const sandbox = observed(thread?.sandbox?.type,'readOnly')
     const userReviewer = observed(thread?.approvalsReviewer,'user')
-    if (typeof p.session !== 'string' || !p.session || cwd !== 'case folder' || approvalPolicy !== 'on-request' ||
+    if (typeof p.session !== 'string' || !p.session || cwd !== 'case folder' || approvalPolicy !== codexApprovalPolicy ||
         sandbox !== 'readOnly' || userReviewer !== 'user') throw new CodexSetupError('codex-thread-echo')
     const counts=await mcpToolCounts(call)
     const mcpToolCount=[...counts.values()].reduce((sum,count)=>sum+count,0)

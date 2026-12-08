@@ -45,7 +45,7 @@ async function hostFixture(t) {
   await drain();
   const init=(s,sessionId)=>emit('session.started',{sessionRef:s.sessionRef,profile:s.profile,sessionId,
     engine:s.engine,mode:s.engine==='claude'?'default':null,tools:s.profile==='talk'?[]:['Bash'],mcpServers:[],plugins:['plugin'],
-    policy:s.engine==='codex'?'on-request':null,sandbox:s.engine==='codex'?'readOnly':null,reviewer:s.engine==='codex'?'user':null,
+    policy:s.engine==='codex'?'untrusted':null,sandbox:s.engine==='codex'?'readOnly':null,reviewer:s.engine==='codex'?'user':null,
     readiness:null,...(s.engine==='codex' && {notify:'off',mcpToolCount:0})});
   const last=type=>sent.findLast(f=>f.type===type);
   return {host,emit,init,drain,last,sent,errors,base,deltas};

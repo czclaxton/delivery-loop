@@ -189,7 +189,7 @@ function binding(){const {sessionRef,turnId}=last('turn.start');return {sessionR
 function init(engine,profile='check'){
   const {sessionRef}=binding();
   emit('session.started',{sessionRef,sessionId:sessionRef,engine,profile,mode:engine==='claude'?'default':null,
-    policy:engine==='codex'?'on-request':null,sandbox:engine==='codex'?'readOnly':null,reviewer:engine==='codex'?'user':null,
+    policy:engine==='codex'?'untrusted':null,sandbox:engine==='codex'?'readOnly':null,reviewer:engine==='codex'?'user':null,
     tools:[],plugins:[],mcpServers:[],readiness:null,...(engine==='codex' && {notify:'off',mcpToolCount:0})});
 }
 async function control(engine,classification,status,emptyFile=false){
