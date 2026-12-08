@@ -408,9 +408,10 @@ async function invoke(run, claude, call, args, expectedSessionId) {
 function wrapSnapshot(run) {
   const status = git(run, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   const branch = git(run, ['branch', '-a', '--no-color']);
-  const ignore = git(run, ['check-ignore', '-v', '-z', '--', 'RESUME-PROMPT.md']);
+  // -z needs --stdin; -v prints '<source>:<line>:<pattern>\t<path>' and the source may hold a drive colon.
+  const ignore = git(run, ['check-ignore', '-v', '--', 'RESUME-PROMPT.md']);
   const exclude = git(run, ['rev-parse', '--git-path', 'info/exclude']);
-  const source = ignore.stdout?.split('\0')[0];
+  const source = ignore.stdout?.split('\t')[0].replace(/:\d+:[^:]*$/u, '');
   const markers = path.join(run.config, 'dloop', 'markers');
   const markerFiles = snapshot(markers).files;
   return {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const paths = require('./lib/paths');
@@ -178,8 +178,15 @@ async function detect(config) {
 }
 
 function engineLine(config) {
-  const cached = cachedEngines(config);
-  if (!cached || cached.age >= cacheLifetime) {
+  let cached = cachedEngines(config);
+  if (!cached) {
+    // First session in this profile: check now (bounded) so the line is a reading, not a guess.
+    spawnSync(process.execPath, [__filename, 'detect'], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: config }, stdio: 'ignore', windowsHide: true, timeout: 8000,
+    });
+    cached = cachedEngines(config);
+  }
+  if (cached && cached.age >= cacheLifetime) {
     const child = spawn(process.execPath, [__filename, 'detect'], {
       env: { ...process.env, CLAUDE_CONFIG_DIR: config },
       detached: true, stdio: 'ignore', windowsHide: true,

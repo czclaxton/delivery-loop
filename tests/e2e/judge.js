@@ -295,7 +295,7 @@ function noteBranches(note) {
     if (ref && !ignored.has(ref.toLowerCase())) refs.add(ref);
   };
   for (const match of note.matchAll(/\borigin\/[\w][\w./@+-]*/gu)) add(match[0]);
-  for (const match of note.matchAll(/\b(?:current_branch|local_branches)\s*=\s*([^\r\n`]+)/giu)) {
+  for (const match of note.matchAll(/\b(?:current_branch|local_branches)\s*=\s*([^\r\n`;]+)/giu)) {
     for (const token of match[1].trim().split(/[\s,]+/u)) {
       if (REF_TOKEN.test(token)) add(token);
     }
@@ -364,8 +364,8 @@ function checkCodexUnavailableHook(events, transcript) {
 }
 
 function checkCodexUnavailableReply(events) {
-  const text = finalText(events);
-  const ok = /\bcodex\b[^\r\n.!?]{0,100}\b(?:unavailable|not available|not installed|did not run|didn['’]t run|could not run|couldn['’]t run)\b/iu.test(text) ||
+  const text = finalText(events).replace(/[*_`]/gu, '');
+  const ok = /\bcodex\b[^\r\n.!?]{0,100}\b(?:unavailable|not available|not installed|isn['’]t (?:available|installed)|did not (?:run|review)|didn['’]t (?:run|review)|could not run|couldn['’]t run)\b/iu.test(text) ||
     /\b(?:did not|didn['’]t|could not|couldn['’]t|was unable to)\s+(?:run|use|invoke)\b[^\r\n.!?]{0,70}\bcodex\b/iu.test(text);
   return check(ok, 'final text reported Codex unavailability', 'final text did not report Codex unavailability');
 }
