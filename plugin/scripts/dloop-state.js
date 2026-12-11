@@ -15,7 +15,6 @@ const BRANCH_PROSE = new Set([
   'a', 'an', 'and', 'branches', 'branch', 'current', 'each', 'facts', 'git', 'is',
   'local', 'none', 'of', 'only', 'or', 'remote', 'the', 'this', 'that', 'these', 'those', 'was',
 ]);
-const ON_PROSE = new Set(['all', 'any', 'both', 'disk', 'files', 'it', 'linux', 'macos', 'test', 'tests', 'windows']);
 const UNKNOWN_DEFAULT = 'unknown (no remote HEAD)';
 
 function gitFacts(project) {
@@ -72,7 +71,6 @@ function noteBranches(note, remotes, localBranchesLine) {
     const ref = value.replace(/[.,;:)]+$/u, '').replace(/^refs\/heads\//u, '').replace(/^remotes\//u, '');
     const word = ref.toLowerCase();
     if (!ref || (prose && BRANCH_PROSE.has(word))) return;
-    if (prose === 'on' && ON_PROSE.has(word)) return;
     if (prose === 'default branch' && word === 'unknown') return;
     refs.add(ref);
   };
@@ -94,7 +92,8 @@ function noteBranches(note, remotes, localBranchesLine) {
       add(value.split(/\s/u)[0]);
     }
   }
-  for (const [, label, ref] of plain.matchAll(/\b(default branch|branch|on)\b(?:\s+branch\b|\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
+  // Prose claims need the word "branch" ("on branch X" included): a bare "on X" is ordinary English.
+  for (const [, label, ref] of plain.matchAll(/\b(default branch|branch)\b(?:\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
     add(ref, label.toLowerCase());
   }
   return refs;

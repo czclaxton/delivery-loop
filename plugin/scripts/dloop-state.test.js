@@ -189,7 +189,7 @@ test('mark-wrapped refuses invented branches in a master-only repository', t => 
   const contents = noteContents(runningCommit(f), { facts });
   for (const claim of [
     'The current branch is `master`, and the main branch is `main` (it does not exist locally).',
-    'Branch named **"main"**.', 'Branch: `main`;', 'On **`main`**.',
+    'Branch named **"main"**.', 'Branch: `main`;', 'On branch **`main`**.',
     '`current_branch=main`', '`local_branches=master, main`', '`current_branch=master` `default_branch=main`',
   ]) {
     fs.writeFileSync(note, `${contents}\n${claim}\n`);
@@ -200,6 +200,37 @@ test('mark-wrapped refuses invented branches in a master-only repository', t => 
   }
   fs.writeFileSync(note, `${contents}\nThe current branch is \`master\`. The default branch is unknown. Tests ran on Windows.\n`);
   assert.match(success(f, ...args), /^marked=/);
+});
+
+test('mark-wrapped accepts prose "on <word>" and still refuses explicit missing branches', t => {
+  const f = fixture(t);
+  f.git(f.project, 'init', '--initial-branch=master');
+  f.git(f.project, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '-m', 'Fixture');
+  const facts = success(f, 'git-facts');
+  const note = path.join(f.project, 'RESUME-PROMPT.md');
+  const args = ['mark-wrapped', '--note', note];
+  const contents = noteContents(runningCommit(f), { facts });
+  const prose = [
+    'Give detail only on request.', 'Spend on write, not on read.', 'The potion heals on full max HP.',
+    'Leave shadow mode on "about to play" until the next run.', 'Shadow mode on **`about`** stays.',
+    // Accepted trade-off: a bare "on X" is never a branch claim, even for a missing branch name.
+    'Work is on `main`.',
+  ];
+  fs.writeFileSync(note, `${contents}\n${prose.join('\n')}\n`);
+  assert.match(success(f, ...args), /^marked=/);
+  function refused(text, message) {
+    fs.writeFileSync(note, text);
+    const result = helper(f, ...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.trim(), `ERROR: ${message}`);
+  }
+  for (const claim of ['Work continues on branch feature/x.', 'Work continues on branch `feature/x`.']) {
+    refused(`${contents}\n${claim}\n`, 'note names branch feature/x that git does not have');
+  }
+  refused(contents.replace('current_branch=master', 'current_branch=feature/x'),
+    'note must contain the current_branch line from git-facts');
+  refused(`${contents}\ncurrent_branch=feature/x\n`, 'note names branch feature/x that git does not have');
 });
 
 test('git-facts and mark-wrapped use the first remote HEAD and tracking refs', t => {

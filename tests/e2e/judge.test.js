@@ -99,12 +99,13 @@ test('wrap-up artifacts are checked against Git, the active config, and both hom
 test('note branch claims must exist in git branch -a', () => {
   const git = { branchCode: 0, branches: '* master\n  remotes/origin/master\n' };
   assert.equal(judge.checkNoteBranches('Branch: `master`. Tracking `origin/master`.', git).ok, true);
-  for (const note of ['Branch: `main`.', 'On main.', 'Tracking origin/main.', 'local_branches=master,main\n']) {
+  for (const note of ['Branch: `main`.', 'On branch main.', 'Tracking origin/main.', 'local_branches=master,main\n']) {
     const verdict = judge.checkNoteBranches(note, git);
     assert.equal(verdict.ok, false, note);
     assert.match(verdict.detail, /main/u);
   }
   assert.equal(judge.checkNoteBranches('dloop 0.2.0 · branch facts from git-facts\n', git).ok, true);
+  assert.equal(judge.checkNoteBranches('Detail only on request; spend on write; mode on "about to play".', git).ok, true);
 });
 
 test('catch-up needs three distinct content words from the next action', () => {

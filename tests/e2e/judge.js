@@ -285,7 +285,6 @@ const BRANCH_PROSE = new Set([
   'a', 'an', 'and', 'branches', 'branch', 'current', 'each', 'facts', 'git', 'is',
   'local', 'none', 'of', 'only', 'or', 'remote', 'the', 'this', 'that', 'these', 'those', 'was',
 ]);
-const ON_PROSE = new Set(['all', 'any', 'both', 'disk', 'files', 'it', 'linux', 'macos', 'test', 'tests', 'windows']);
 const REF_TOKEN = /[\w][\w./@+-]*/u;
 
 function noteBranches(note) {
@@ -302,9 +301,9 @@ function noteBranches(note) {
   }
   // Allow Markdown emphasis and inline code around labels and ref names.
   const plain = note.replace(/[*`"']/gu, '');
-  for (const match of plain.matchAll(/\b(branch|on)\b(?:\s+branch\b|\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
-    if (match[1].toLowerCase() === 'on' && ON_PROSE.has(match[2].toLowerCase())) continue;
-    add(match[2]);
+  // Prose claims need the word "branch" ("on branch X" included): a bare "on X" is ordinary English.
+  for (const match of plain.matchAll(/\bbranch\b(?:\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
+    add(match[1]);
   }
   return refs;
 }
