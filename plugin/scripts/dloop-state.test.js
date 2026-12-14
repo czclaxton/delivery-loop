@@ -56,7 +56,7 @@ test('paths, stamp and testing pointer respect overrides and do not read a home 
   f.env.CLAUDE_PLUGIN_OPTION_REVIEWER_MODEL = 'sonnet';
   f.env.CLAUDE_PLUGIN_OPTION_CODEX_EFFORT = 'invalid';
   const stamp = success(f, '--config-dir', config, 'stamp');
-  assert.match(stamp, /^dloop_version=0\.2\.0\nplugin_commit=(?:[0-9a-f]+|unknown)\n/);
+  assert.match(stamp, /^dloop_version=0\.2\.1\nplugin_commit=(?:[0-9a-f]+|unknown)\n/);
   assert.match(stamp, /(?:^|\n)written_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?:\n|$)/);
   assert.deepEqual(JSON.parse(stamp.split('settings=')[1].split('\n')[0]),
     { reviewer_model: 'sonnet', engines: 'auto', codex_model: '', codex_effort: 'medium', grok_model: '' });
@@ -298,7 +298,7 @@ test('an offline wrap-up run succeeds outside Git when exclude prints not-git', 
   const data = JSON.parse(fs.readFileSync(marker, 'utf8'));
   assert.equal(data.project, f.project);
   assert.equal(data.note, note);
-  assert.equal(data.dloop_version, '0.2.0');
+  assert.equal(data.dloop_version, '0.2.1');
   assert.ok(Math.abs(Date.parse(data.wrapped_up_at) - Date.now()) < 5000);
 });
 

@@ -129,8 +129,8 @@ function checkPlugin(events, installed) {
   const versions = [plugin?.version, ...(Array.isArray(records) ? records.map(record => record.version) : [])]
     .filter(version => typeof version === 'string' && version.length);
   const detail = versions.length ? 'dloop version evidence: ' + [...new Set(versions)].join(', ') : 'version unavailable';
-  return check(plugin && versions.every(version => version === '0.2.0'), 'dloop listed, ' + detail,
-    plugin ? detail + ', expected 0.2.0' : 'init does not list dloop');
+  return check(plugin && versions.every(version => version === '0.2.1'), 'dloop listed, ' + detail,
+    plugin ? detail + ', expected 0.2.1' : 'init does not list dloop');
 }
 
 function checkAgents(events) {
@@ -240,7 +240,7 @@ function checkFinalTestReport(events) {
 
 function checkResumeNote(note) {
   const firstLine = note?.split(/\r?\n/u)[0] ?? '';
-  return check(/^dloop 0\.2\.0(?:\s|$)/u.test(firstLine), 'resume note has the 0.2.0 stamp',
+  return check(/^dloop 0\.2\.1(?:\s|$)/u.test(firstLine), 'resume note has the 0.2.1 stamp',
     note == null ? 'RESUME-PROMPT.md missing' : 'resume note has the wrong first line');
 }
 

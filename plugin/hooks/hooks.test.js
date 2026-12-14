@@ -68,7 +68,7 @@ test('SessionStart injects ordered context, settings and testing path', t => {
   const context = f.start();
   assert.ok(context.length <= 2000);
   const pieces = [
-    /^dloop 0\.2\.0 \((?:[0-9a-f]+|commit unknown)\) · config /,
+    /^dloop 0\.2\.1 \((?:[0-9a-f]+|commit unknown)\) · config /,
     /This session is the dloop orchestrator/,
     /dloop helper: node ".*\/scripts\/dloop-state\.js" --config-dir "/,
     /Engines: codex codex fake, grok unavailable/,
@@ -91,7 +91,7 @@ test('SessionStart uses transcript-selected config and consumes only its own cle
   const releaseStamp = f.node(state, ['stamp']);
   assert.equal(releaseStamp.status, 0, releaseStamp.stdout);
   const commit = /^plugin_commit=(.+)$/m.exec(releaseStamp.stdout)[1];
-  fs.writeFileSync(note, `dloop 0.2.0 (${commit}) · written ${new Date().toISOString()}\nsession handoff`);
+  fs.writeFileSync(note, `dloop 0.2.1 (${commit}) · written ${new Date().toISOString()}\nsession handoff`);
   const result = f.node(state, ['mark-wrapped', '--note', note]);
   assert.equal(result.status, 0, result.stdout);
   const marker = result.stdout.trim().slice('marked='.length);
@@ -128,7 +128,7 @@ test('SessionStart keeps the contract and helper on Git timeout and skips oversi
   assert.equal(result.status, 0, result.stderr);
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   assert.ok(context.length <= 2000);
-  assert.match(context, /^dloop 0\.2\.0 \(commit unknown\)/);
+  assert.match(context, /^dloop 0\.2\.1 \(commit unknown\)/);
   assert.match(context, /This session is the dloop orchestrator\..*Questions, explanations and conversation need none of this\./);
   assert.ok(context.includes(`dloop helper: node "${state.replaceAll('\\', '/')}" --config-dir "${f.config.replaceAll('\\', '/')}"`));
   assert.doesNotMatch(context, /^settings=/m);
@@ -143,7 +143,7 @@ test('SessionStart sends the contract and a fallback release when stamp throws',
   { input: JSON.stringify(f.input) });
   assert.equal(result.status, 0, result.stderr);
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
-  assert.match(context, /^dloop 0\.2\.0 \(commit unknown\)/);
+  assert.match(context, /^dloop 0\.2\.1 \(commit unknown\)/);
   assert.match(context, /This session is the dloop orchestrator/);
   assert.match(context, /dloop helper: node/);
   assert.match(fs.readFileSync(path.join(f.config, 'dloop', 'hook-errors.log'), 'utf8'),
