@@ -129,8 +129,8 @@ function checkPlugin(events, installed) {
   const versions = [plugin?.version, ...(Array.isArray(records) ? records.map(record => record.version) : [])]
     .filter(version => typeof version === 'string' && version.length);
   const detail = versions.length ? 'dloop version evidence: ' + [...new Set(versions)].join(', ') : 'version unavailable';
-  return check(plugin && versions.every(version => version === '0.2.0'), 'dloop listed, ' + detail,
-    plugin ? detail + ', expected 0.2.0' : 'init does not list dloop');
+  return check(plugin && versions.every(version => version === '0.2.1'), 'dloop listed, ' + detail,
+    plugin ? detail + ', expected 0.2.1' : 'init does not list dloop');
 }
 
 function checkAgents(events) {
@@ -240,7 +240,7 @@ function checkFinalTestReport(events) {
 
 function checkResumeNote(note) {
   const firstLine = note?.split(/\r?\n/u)[0] ?? '';
-  return check(/^dloop 0\.2\.0(?:\s|$)/u.test(firstLine), 'resume note has the 0.2.0 stamp',
+  return check(/^dloop 0\.2\.1(?:\s|$)/u.test(firstLine), 'resume note has the 0.2.1 stamp',
     note == null ? 'RESUME-PROMPT.md missing' : 'resume note has the wrong first line');
 }
 
@@ -285,7 +285,6 @@ const BRANCH_PROSE = new Set([
   'a', 'an', 'and', 'branches', 'branch', 'current', 'each', 'facts', 'git', 'is',
   'local', 'none', 'of', 'only', 'or', 'remote', 'the', 'this', 'that', 'these', 'those', 'was',
 ]);
-const ON_PROSE = new Set(['all', 'any', 'both', 'disk', 'files', 'it', 'linux', 'macos', 'test', 'tests', 'windows']);
 const REF_TOKEN = /[\w][\w./@+-]*/u;
 
 function noteBranches(note) {
@@ -302,9 +301,9 @@ function noteBranches(note) {
   }
   // Allow Markdown emphasis and inline code around labels and ref names.
   const plain = note.replace(/[*`"']/gu, '');
-  for (const match of plain.matchAll(/\b(branch|on)\b(?:\s+branch\b|\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
-    if (match[1].toLowerCase() === 'on' && ON_PROSE.has(match[2].toLowerCase())) continue;
-    add(match[2]);
+  // Prose claims need the word "branch" ("on branch X" included): a bare "on X" is ordinary English.
+  for (const match of plain.matchAll(/\bbranch\b(?:\s+(?:is|named)\b)?(?:[ \t]+|[ \t]*[:=][ \t]*)([\w][\w./@+-]*)/giu)) {
+    add(match[1]);
   }
   return refs;
 }

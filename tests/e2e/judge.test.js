@@ -8,7 +8,7 @@ const contract = 'This session is the dloop orchestrator. Load dloop:orchestrati
   'dloop:routine, dloop:complex or dloop:critical. Close with dloop:reviewer.\n' +
   'dloop helper: node fixture/dloop-state.js\nEngines: codex unavailable, grok unavailable';
 const init = {
-  type: 'system', subtype: 'init', plugins: [{ name: 'dloop', version: '0.2.0' }],
+  type: 'system', subtype: 'init', plugins: [{ name: 'dloop', version: '0.2.1' }],
   agents: ['dloop:routine', 'dloop:complex', 'dloop:critical', 'dloop:reviewer'],
 };
 const hook = { type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', stdout: contract };
@@ -87,7 +87,7 @@ test('wrap-up artifacts are checked against Git, the active config, and both hom
   const homes = { real: {}, fake: {} };
   const git = { statusCode: 0, statusPaths: [], excludedByInfo: true };
   const marker = { configMarkers: ['synthetic.json'], before: homes, after: homes };
-  assert.equal(judge.checkResumeNote('dloop 0.2.0 (synthetic)\n').ok, true);
+  assert.equal(judge.checkResumeNote('dloop 0.2.1 (synthetic)\n').ok, true);
   assert.equal(judge.checkResumeExcluded(git).ok, true);
   assert.equal(judge.checkResumeExcluded({ ...git, excludedByInfo: false }).ok, false);
   assert.equal(judge.checkMarkers(marker, { expected: true }).ok, true);
@@ -99,12 +99,13 @@ test('wrap-up artifacts are checked against Git, the active config, and both hom
 test('note branch claims must exist in git branch -a', () => {
   const git = { branchCode: 0, branches: '* master\n  remotes/origin/master\n' };
   assert.equal(judge.checkNoteBranches('Branch: `master`. Tracking `origin/master`.', git).ok, true);
-  for (const note of ['Branch: `main`.', 'On main.', 'Tracking origin/main.', 'local_branches=master,main\n']) {
+  for (const note of ['Branch: `main`.', 'On branch main.', 'Tracking origin/main.', 'local_branches=master,main\n']) {
     const verdict = judge.checkNoteBranches(note, git);
     assert.equal(verdict.ok, false, note);
     assert.match(verdict.detail, /main/u);
   }
-  assert.equal(judge.checkNoteBranches('dloop 0.2.0 · branch facts from git-facts\n', git).ok, true);
+  assert.equal(judge.checkNoteBranches('dloop 0.2.1 · branch facts from git-facts\n', git).ok, true);
+  assert.equal(judge.checkNoteBranches('Detail only on request; spend on write; mode on "about to play".', git).ok, true);
 });
 
 test('catch-up needs three distinct content words from the next action', () => {

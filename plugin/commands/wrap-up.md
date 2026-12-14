@@ -110,7 +110,7 @@ the occurrence in `records/20260103-110000.md` refers to it:
 id: L-20260102-100000-1
 date: 2026-01-02
 kind: new
-plugin_version: 0.2.0
+plugin_version: 0.2.1
 recurrence_of: none
 class: false-success
 polarity: failure
@@ -133,7 +133,7 @@ The orchestrator treated an empty check as proof. Rework took five minutes; requ
 id: L-20260103-110000-1
 date: 2026-01-03
 kind: occurrence
-plugin_version: 0.2.0
+plugin_version: 0.2.1
 recurrence_of: L-20260102-100000-1
 receipt: |
   Command: check-runner --path [path]
